@@ -343,3 +343,64 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
   border: 1px solid var(--line); border-radius: 10px; background: #fbfdfc; color: var(--text);
 }
 .water-add .mini-btn { flex: 0 0 auto; white-space: nowrap; }
+
+/* ---------- 寬螢幕（桌機／平板橫放）：左側導覽列 + 中央內容 + 右側今日摘要 ---------- */
+.layout { display: block; }
+.side { display: none; }
+.side-card { margin-bottom: 12px; }
+.side-kcal { font-size: 30px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
+.side-kcal span { font-size: 12px; font-weight: 600; color: var(--muted); margin-left: 4px; }
+.side-kcal-sm { font-size: 24px; }
+.side-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.side-macro { margin-top: 10px; }
+.side-macro-top { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+.side-macro-bar { height: 5px; border-radius: 999px; background: #eef2ef; overflow: hidden; margin-top: 4px; }
+.side-macro-bar > i { display: block; height: 100%; border-radius: 999px; }
+.side-streak { font-size: 12px; color: #d98324; margin: 10px 0 0; }
+.side-link { display: block; text-align: center; }
+
+@media (min-width: 1000px) {
+  body { padding-bottom: 24px; padding-left: 96px; }
+  .topbar-inner { max-width: 1180px; padding: 12px 24px; }
+  .layout {
+    max-width: 1180px; margin: 0 auto; padding: 18px 24px 40px;
+    display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 22px; align-items: start;
+  }
+  .view { max-width: none; padding: 0; }
+  .side { display: block; position: sticky; top: 80px; }
+  .side[hidden] { display: none; }
+
+  .tabbar {
+    left: 0; right: auto; top: 0; bottom: 0; width: 96px; height: 100vh;
+    flex-direction: column; justify-content: flex-start; gap: 4px;
+    padding: 16px 10px; border-top: 0; border-right: 1px solid var(--line);
+    background: rgba(255, 255, 255, .92);
+  }
+  .tab { flex: 0 0 auto; padding: 11px 0; font-size: 12px; border-radius: 12px; }
+  .tab-icon { font-size: 20px; }
+  .tab.active { background: var(--accent-soft); }
+
+  .food-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .food-list > .section-title, .food-list > .empty { grid-column: 1 / -1; }
+  .bars:not(.month) { justify-content: space-around; }
+  .bars:not(.month) .bar-col { flex: 0 1 72px; }
+  .food { height: 100%; }
+  .hero-kcal { font-size: 46px; }
+  .bars { height: 200px; }
+  .bars.month { height: 180px; }
+  .search-box input { font-size: 17px; padding: 15px 46px 15px 44px; }
+
+  /* 今日頁：卡片排成兩欄，主視覺與餐別橫跨整列 */
+  .route-today { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+  .route-today > .card, .route-today > .meal { margin-bottom: 0; }
+  .route-today > .card.hero, .route-today > .meal, .route-today > .empty { grid-column: 1 / -1; }
+
+  /* 統計頁：長條橫跨整列，其餘兩兩並排 */
+  .route-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+  .route-stats > .card { margin-bottom: 0; }
+  .route-stats > .card:first-child { grid-column: 1 / -1; }
+  .route-stats > p.small { grid-column: 1 / -1; }
+
+  .sheet { max-width: 620px; border-radius: 18px; margin-bottom: 24px; }
+  .sheet-backdrop { align-items: center; }
+}

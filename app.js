@@ -32,6 +32,7 @@
     sheet: null,            // { food, grams, meal }
     portionTable: { meta: {}, categories: [], foods: [] },
     custom: [],                 // 自訂食物
+    disp: {},                   // 官方名稱 → 顯示名稱
     water: {}, weight: {},      // 喝水（ml，按日期）／體重（kg，按日期）
     stats: { period: "week", offset: 0 },
     dataError: null
@@ -181,6 +182,7 @@
               c.porLabel && c.porGrams ? c.porLabel + ":" + c.porGrams : ""];
     });
     state.foods = rows.concat(builtin);
+    buildDisplayNames();
     buildIndex();
     if (rows.length) {
       state.categories = ["自訂"].concat(state.categories.filter(function (c) { return c !== "自訂"; }));
@@ -226,11 +228,48 @@
       .filter(function (s) { return s.length >= 2; });
   }
 
+  // ---------------------------------------------------------------- 顯示名稱
+  // 食藥署用的是水產／畜產的「標準中文名」（花身鯻、去皮清肉、甘藍），多數人看不懂。
+  // 策略：① 俗名欄的第一個叫法（花身仔、去皮雞胸肉、高麗菜）當顯示名，
+  //       ② 沒有俗名就去掉「平均值」，③ 同名俗名有多種食物時加註官方名避免搞混。
+  function cleanAlias(s) {
+    return String(s || "").replace(/[（(][^）)]*[）)]/g, "").trim();
+  }
+  function buildDisplayNames() {
+    var aliasFirst = {}, aliasCount = {};
+    state.foods.forEach(function (f) {
+      var a = cleanAlias(aliasTokens(f)[0] || "");
+      if (!a || a === String(f[F.name]).toLowerCase()) return;
+      aliasFirst[f[F.id]] = a;
+      aliasCount[a] = (aliasCount[a] || 0) + 1;
+    });
+    var map = {};
+    state.foods.forEach(function (f) {
+      var official = String(f[F.name]);
+      var d = aliasFirst[f[F.id]];
+      // 同名（例如四種魚的俗名都叫雞仔魚）不加後綴，靠副標的「官方 …」區分，清單才不會一坨括號
+      if (d && d === official.toLowerCase()) d = "";
+      if (!d) d = official.replace(/平均值/g, "").trim() || official;
+      map[official] = d;
+    });
+    state.disp = map;
+  }
+  function displayName(name) {
+    var k = String(name == null ? "" : name);
+    if (state.disp && state.disp[k]) return state.disp[k];
+    return k.replace(/平均值/g, "");
+  }
+  function isOfficialDiff(f) {
+    return displayName(f[F.name]) !== String(f[F.name]);
+  }
+
   function buildIndex() {
     state.index = state.foods.map(function (f) {
+      var dn = displayName(f[F.name]);
       return {
         f: f,
-        t: (f[F.name] + " " + (f[F.alias] || "")).toLowerCase(),
+        dn: dn,
+        t: (f[F.name] + " " + dn + " " + (f[F.alias] || "")).toLowerCase(),
         at: aliasTokens(f),
         par: /[（(]/.test(String(f[F.name])),
         // 加工調理／糕餅／調味料是「成品菜」，搜「雞蛋」不該先跳雞蛋麵
@@ -272,6 +311,7 @@
         state.foods = d.foods || [];
         state.units = d.units || {};
         state.meta = d.meta || {};
+        buildDisplayNames();
         buildIndex();
       })
       .catch(function (err) {
@@ -340,12 +380,16 @@
         // 評分：官方品名完全相符最前，其次俗名（香蕉、雞胸肉這類口語名）完全相符。
         // 中文資料的俗名欄是逗號分隔多個叫法，必須逐個比對，不能整串比對。
         var score = 40;
+        var dn = String(it.dn).toLowerCase();
         var exactAlias = it.at.indexOf(query) > -1;
         var aliasHit = it.at.some(function (a) { return a.indexOf(query) > -1; });
         if (name === query) score = 0;
+        else if (dn === query) score = 3;                                    // 使用者看到的名字完全相符
         else if (exactAlias) score = 5 + Math.min(it.at.indexOf(query), 4);  // 俗名排越前面越可信
+        else if (dn.indexOf(query) === 0) score = 7;
         else if (name.indexOf(query) === 0) score = 10;
         else if (aliasHit) score = 18;
+        else if (dn.indexOf(query) > -1) score = 22;
         else if (name.indexOf(query) > -1) score = 25;
         // 「雞胸」搜到「雞胸骨湯」、「牛奶」搜到「牛奶糖」這種衍生品，往後排
         if (score === 10 && /^[骨湯汁醬粉乾油皮絲丁粥糕餅糖酥鬆腸丸捲]/.test(name.slice(query.length))) score += 10;
@@ -541,18 +585,14 @@
     } else {
       html += list.map(function (f) {
         var sub = [];
-        // 官方品名是「北蕉」「去皮清肉」，使用者搜的是「香蕉」「雞胸肉」：把命中的俗名標出來
-        var ql = state.query.trim().toLowerCase(), nl = String(f[F.name]).toLowerCase();
-        if (ql && nl.indexOf(ql) < 0) {
-          var hitAlias = aliasTokens(f).filter(function (a) { return a.indexOf(ql) > -1; })[0];
-          if (hitAlias) sub.push("俗名 " + hitAlias);
-        }
+        // 顯示名是用通俗叫法（花身仔、去皮雞胸肉），官方標準名放到副標才不會一頭霧水
+        if (isOfficialDiff(f)) sub.push("官方 " + f[F.name]);
         if (f[F.protein] !== null) sub.push("蛋白 " + fmt(f[F.protein], 1) + "g");
         if (f[F.fat] !== null) sub.push("脂肪 " + fmt(f[F.fat], 1) + "g");
         if (f[F.carb] !== null) sub.push("碳水 " + fmt(f[F.carb], 1) + "g");
         return '<button class="food" data-id="' + f[F.id] + '">' +
           '<span class="food-main">' +
-            '<span class="food-name">' + esc(f[F.name]) + "</span>" +
+            '<span class="food-name">' + esc(displayName(f[F.name])) + "</span>" +
             '<span class="food-sub">' + esc(sub.join(" · ")) + "</span>" +
           "</span>" +
           '<span class="food-kcal">' + fmt(f[F.kcal]) + "<small>kcal / 100g</small></span>" +
@@ -605,7 +645,7 @@
         items.map(function (e) {
           return '<div class="entry">' +
             '<div class="entry-main">' +
-              '<div class="entry-name">' + esc(e.name) + "</div>" +
+              '<div class="entry-name">' + esc(displayName(e.name)) + "</div>" +
               '<div class="entry-sub">' + fmt(e.grams) + " g · 蛋白 " + fmt(e.p, 1) + " · 脂肪 " + fmt(e.f, 1) + " · 碳水 " + fmt(e.c, 1) + "</div>" +
             "</div>" +
             '<div class="entry-kcal">' + fmt(e.kcal) + "</div>" +
@@ -656,7 +696,7 @@
           '<p class="card-title">最近常吃</p>' +
           '<p class="card-sub">點一下就用上次的份量加入</p>' +
           '<div class="freq-row">' + freq.map(function (x, i) {
-            return '<button class="freq-chip" data-freq="' + i + '">' + esc(x.f[F.name]) +
+            return '<button class="freq-chip" data-freq="' + i + '">' + esc(displayName(x.f[F.name])) +
               "<small>" + fmt(x.grams) + "g</small></button>";
           }).join("") + "</div>" +
           '<p class="small" style="margin-top:8px">依最近 14 天的紀錄排序，記越多次排越前面。</p>' +
@@ -1213,13 +1253,13 @@
   }
 
   function entriesToCsv() {
-    var head = ["日期", "餐別", "食物名稱", "份量(公克)", "熱量(kcal)", "蛋白質(g)", "脂肪(g)", "碳水化合物(g)", "紀錄時間"];
+    var head = ["日期", "餐別", "食物名稱", "常見名稱", "份量(公克)", "熱量(kcal)", "蛋白質(g)", "脂肪(g)", "碳水化合物(g)", "紀錄時間"];
     var lines = [head.join(",")];
     state.entries.slice().sort(function (a, b) {
       return a.date === b.date ? a.ts - b.ts : (a.date < b.date ? -1 : 1);
     }).forEach(function (e) {
       lines.push([
-        e.date, mealLabel(e.meal), e.name, fmt(e.grams, 1), fmt(e.kcal, 1),
+        e.date, mealLabel(e.meal), e.name, displayName(e.name), fmt(e.grams, 1), fmt(e.kcal, 1),
         fmt(e.p, 1), fmt(e.f, 1), fmt(e.c, 1), new Date(e.ts).toISOString()
       ].map(csvCell).join(","));
     });
@@ -1501,8 +1541,11 @@
     }).join("");
 
     openSheetHtml(
-      '<h2>' + esc(f[F.name]) + "</h2>" +
-      (aliasTokens(f).length ? '<p class="sub">俗名：' + esc(aliasTokens(f).slice(0, 3).join("、")) + "</p>" : "") +
+      '<h2>' + esc(displayName(f[F.name])) + "</h2>" +
+      (isOfficialDiff(f)
+        ? '<p class="sub">官方名稱：' + esc(f[F.name]) +
+          (aliasTokens(f).length ? "（" + esc(aliasTokens(f).slice(0, 3).join("、")) + "）" : "") + "</p>"
+        : (aliasTokens(f).length ? '<p class="sub">俗名：' + esc(aliasTokens(f).slice(0, 3).join("、")) + "</p>" : "")) +
       '<p class="sub">每 100g：' + fmt(f[F.kcal]) + " kcal · 蛋白 " + fmt(f[F.protein], 1) +
         "g · 脂肪 " + fmt(f[F.fat], 1) + "g · 碳水 " + fmt(f[F.carb], 1) + "g" +
         (f[F.cat] ? " · " + esc(f[F.cat]) : "") + "</p>" +
@@ -1700,6 +1743,8 @@
       view.innerHTML = "";
     }
     ROUTES[route]();
+    view.className = "view route-" + route;
+    renderSide();
     state.lastRendered = location.hash;
 
     $("#page-title").textContent = TITLES[route] || "";
@@ -1708,6 +1753,69 @@
     });
     window.scrollTo(0, 0);
   }
+
+  // ---------------------------------------------------------------- 右側摘要（只在寬螢幕出現）
+  function renderSide() {
+    var el = $("#side");
+    if (!el) return;
+    var wide = window.matchMedia("(min-width: 1000px)").matches;
+    var route = currentRoute();
+    if (!wide || route === "today") { el.hidden = true; el.innerHTML = ""; return; }
+    el.hidden = false;
+
+    var key = todayKey();
+    var t = totalsOf(entriesOf(key));
+    var g = state.goals;
+    var pct = Math.min(100, g.kcal ? t.kcal / g.kcal * 100 : 0);
+    var wMl = waterOf(key), wGoal = g.water || 2000;
+    var wPct = Math.min(100, wGoal ? wMl / wGoal * 100 : 0);
+    var kg = weightOf(key), prev = lastWeightBefore(key);
+    var streak = streakDays();
+
+    var mini = function (label, v, goal, color) {
+      var p = Math.min(100, goal ? v / goal * 100 : 0);
+      return '<div class="side-macro">' +
+        '<div class="side-macro-top"><span>' + label + '</span><span>' + fmt(v, 0) + " / " + fmt(goal) + "g</span></div>" +
+        '<div class="side-macro-bar"><i style="width:' + p + '%;background:' + color + '"></i></div>' +
+      "</div>";
+    };
+
+    el.innerHTML =
+      '<div class="card side-card">' +
+        '<p class="card-title">今天</p>' +
+        '<div class="side-kcal">' + fmt(t.kcal) + "<span>kcal</span></div>" +
+        '<div class="side-sub">目標 ' + fmt(g.kcal) + " · " + (t.kcal > g.kcal ? "超出 " + fmt(t.kcal - g.kcal) : "還可以吃 " + fmt(g.kcal - t.kcal)) + "</div>" +
+        '<div class="progress"><i style="width:' + pct + '%;background:' + (t.kcal > g.kcal ? "#d98324" : "#0f7b5f") + '"></i></div>' +
+        mini("蛋白質", t.protein, g.protein, "#2f7fd4") +
+        mini("脂肪", t.fat, g.fat, "#b06fc9") +
+        mini("碳水", t.carb, g.carb, "#37a06a") +
+        '<p class="side-streak">' + (streak > 1 ? "🔥 已連續記錄 " + streak + " 天" : "今天記 " + entriesOf(key).length + " 筆") + "</p>" +
+      "</div>" +
+      '<div class="card side-card">' +
+        '<p class="card-title">喝水</p>' +
+        '<div class="side-kcal side-kcal-sm">' + fmt(wMl) + "<span>ml</span></div>" +
+        '<div class="side-sub">' + (wMl >= wGoal ? "已達標（目標 " + fmt(wGoal) + " ml）" : "還差 " + fmt(wGoal - wMl) + " ml") + "</div>" +
+        '<div class="water-bar"><i style="width:' + wPct.toFixed(0) + "%;background:" + (wMl >= wGoal ? "#2f7fd4" : "#5aa9e6") + '"></i></div>' +
+      "</div>" +
+      '<div class="card side-card">' +
+        '<p class="card-title">體重</p>' +
+        '<div class="side-kcal side-kcal-sm">' + (kg === null ? "—" : fmt(kg, 1)) + "<span>kg</span></div>" +
+        '<div class="side-sub">' +
+          (prev
+            ? "上次 " + fmt(prev.kg, 1) + " kg（" + prev.key.slice(5).replace("-", "/") + "）" +
+              (kg === null ? " · 今天還沒量" : kg === prev.kg ? " · 跟上次一樣"
+                : " · " + (kg > prev.kg ? "多了 " : "少了 ") + fmt(Math.abs(kg - prev.kg), 1) + " kg")
+            : "今天還沒量") +
+        "</div>" +
+      "</div>" +
+      '<a class="btn secondary side-link" href="#/today" style="text-decoration:none">去今日頁記錄 →</a>';
+  }
+
+  var sideTimer = null;
+  window.addEventListener("resize", function () {
+    clearTimeout(sideTimer);
+    sideTimer = setTimeout(renderSide, 150);
+  });
 
   function navigate(hash) {
     if (location.hash === hash) { render(); return; }
