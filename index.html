@@ -30,12 +30,19 @@
 <nav class="tabbar" id="tabbar">
   <a href="#/search" class="tab" data-tab="search"><span class="tab-icon">🔍</span><span>搜尋</span></a>
   <a href="#/today" class="tab" data-tab="today"><span class="tab-icon">📋</span><span>今日</span></a>
+  <a href="#/plan" class="tab" data-tab="plan"><span class="tab-icon">🍱</span><span>菜單</span></a>
   <a href="#/stats" class="tab" data-tab="stats"><span class="tab-icon">📊</span><span>統計</span></a>
   <a href="#/settings" class="tab" data-tab="settings"><span class="tab-icon">⚙️</span><span>設定</span></a>
 </nav>
 
 <div class="sheet-backdrop" id="sheet-backdrop" hidden>
   <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+</div>
+
+<div class="updbar" id="updbar" hidden>
+  <span class="upd-text">有新版本可用</span>
+  <button id="upd-go">更新</button>
+  <button class="upd-x" id="upd-x" aria-label="稍後再說">✕</button>
 </div>
 
 <div class="toast" id="toast" hidden></div>

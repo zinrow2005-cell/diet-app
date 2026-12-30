@@ -659,6 +659,7 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
     background: #f4f8f5; border-left: 2px solid #2f8f67; padding: 3px 6px; }
   .print-sheet .p-foot { font-size: 8.5px; color: #777; margin: 10px 0 0; }
   .print-sheet tr, .print-sheet .p-h2 { break-inside: avoid; page-break-inside: avoid; }
+  /* 買菜清單列印：只印那張清單 */
 }
 
 /* ---- 待補清單（查不到就記一筆） ---- */
@@ -681,3 +682,95 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
 .sweet-head > span:first-child { font-weight: 700; color: var(--ink); }
 .sweet-block .seg { margin-top: 6px; flex-wrap: wrap; }
 .sweet-block .seg button { flex: 0 0 auto; padding: 6px 12px; font-size: 13px; }
+
+/* ---------- 新版本提示 ---------- */
+.updbar {
+  position: fixed; left: 12px; right: 12px; bottom: calc(78px + var(--safe-bottom));
+  z-index: 75; display: flex; align-items: center; gap: 10px;
+  background: #17201c; color: #fff; border-radius: 14px;
+  padding: 10px 12px; font-size: 13px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .22);
+}
+.updbar[hidden] { display: none; }
+.updbar .upd-text { flex: 1; }
+.updbar button {
+  border: 0; border-radius: 999px; padding: 7px 14px; font-size: 13px;
+  background: #2fa07d; color: #fff; font-weight: 700; cursor: pointer;
+}
+.updbar .upd-x { background: transparent; color: #a9b8b0; font-size: 14px; padding: 7px 6px; }
+
+/* 統計頁長條：可點，跳去那一天 */
+.bar-col.can-jump { cursor: pointer; border-radius: 8px; }
+.bar-col.can-jump:hover { background: rgba(15, 123, 95, .07); }
+.bar-col.can-jump .bar { transition: filter .15s; }
+.bar-col.can-jump:hover .bar { filter: brightness(1.12); }
+@media (max-width: 760px) { .updbar { bottom: calc(72px + var(--safe-bottom)); } }
+/* 橫幅出現時，把 toast 往上挪，避免兩個疊在一起 */
+.updbar:not([hidden]) ~ .toast { bottom: calc(132px + var(--safe-bottom)); }
+@media (min-width: 760px) {
+  .updbar { left: 50%; right: auto; transform: translateX(-50%); width: min(640px, calc(100% - 48px)); }
+}
+
+/* ---------- 備份提醒 ---------- */
+.notice.warn {
+  display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+  background: #fff8e8; border-color: #f2dfae; color: #6d5311;
+  font-size: 13px; line-height: 1.6;
+}
+.notice.warn b { color: #5a4207; }
+.backup-acts { display: flex; gap: 8px; }
+.mini-btn.solid { background: var(--accent); color: #fff; border-color: transparent; }
+.mini-btn.solid:active { background: #0b6a52; }
+
+/* ---------- 一週菜單 ---------- */
+.plan-day-hd { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.plan-row {
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 8px 0; border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.plan-body { flex: 1 1 auto; min-width: 0; }
+.plan-name { overflow-wrap: anywhere; line-height: 1.45; }
+.plan-row:last-of-type { border-bottom: 0; }
+.plan-meal { flex: 0 0 38px; color: var(--muted); font-size: 13px; padding-top: 1px; }
+.plan-kcal { color: var(--muted); font-size: 12.5px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.plan-swap {
+  flex: 0 0 auto; font: inherit; font-size: 12px; line-height: 1;
+  padding: 5px 9px; border-radius: 8px; cursor: pointer;
+  border: 1px solid #dbe5e0; background: #fff; color: var(--accent);
+}
+.plan-swap:active { background: #eef5f1; }
+
+/* ---------- 今日收支條 ---------- */
+.balance { margin: 12px 0 0; padding-top: 10px; border-top: 1px dashed var(--line); text-align: left; }
+.bal-row {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+  font-size: 12.5px; color: var(--muted); padding: 2px 0; text-align: left;
+}
+.bal-row b { font-variant-numeric: tabular-nums; color: var(--text); font-weight: 700; }
+.bal-row b.ok { color: var(--accent); }
+.bal-row b.hi { color: var(--kcal); }
+.balance .small { text-align: left; }
+
+/* ---------- 體重 × 熱量對照 ---------- */
+.wchart.dchart { height: 150px; }
+@media (min-width: 1000px) { .wchart.dchart { height: 190px; } }
+
+/* 列印報表裡的對照圖 */
+@media print {
+  .print-sheet .p-chart { margin: 2px 0 6px; }
+  .print-sheet .p-chart .wchart { height: 150px; overflow: visible; }
+  .print-sheet .p-chart .wchart text { font-size: 9px; }
+}
+
+/* ---------- 本週額度 ---------- */
+.weeknote {
+  margin: 10px 0 0; padding: 8px 10px; border-radius: 10px;
+  background: var(--accent-soft); color: #17513f; font-size: 12.5px;
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px;
+}
+.weeknote b { font-variant-numeric: tabular-nums; }
+.weeknote b.hi { color: var(--kcal); }
+.weeknote .wk-more { margin-left: auto; font-size: 11.5px; }
+.weeknote .wk-more a { color: var(--accent); text-decoration: none; }
+@media (min-width: 1000px) { .weeknote { font-size: 13px; } }

@@ -1,5 +1,5 @@
 /* 離線快取：App 外殼用 cache-first，食物資料用 stale-while-revalidate（先給舊資料，背景更新） */
-const CACHE = "diet-shell-v22";
+const CACHE = "diet-shell-v32";
 const SHELL = [
   "./",
   "./index.html",
