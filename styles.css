@@ -404,3 +404,31 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
   .sheet { max-width: 620px; border-radius: 18px; margin-bottom: 24px; }
   .sheet-backdrop { align-items: center; }
 }
+
+/* ---------- 身體資料／運動 ---------- */
+.chips.wrap { flex-wrap: wrap; overflow-x: visible; }
+.select {
+  flex: 0 0 auto; border: 1px solid var(--line); border-radius: 10px;
+  background: #fbfdfc; color: var(--text); font-size: 14px; padding: 9px 10px;
+  font-family: inherit; max-width: 45%;
+}
+.act-list { margin-top: 10px; }
+.act-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px;
+}
+.act-item:last-child { border-bottom: 0; }
+.act-item > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-kcal { color: var(--kcal); font-weight: 700; font-size: 13px; }
+.preview[hidden] { display: none; }
+
+/* 目標體重：速度偏快時的提醒 */
+.warn {
+  background: #fdf3e6;
+  border-left: 3px solid #d98324;
+  color: #8a5310;
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 8px 10px;
+  border-radius: 6px;
+}

@@ -20,9 +20,48 @@
   var STORE_KEY = "diet.entries.v2";
   var GOAL_KEY = "diet.goals.v2";
   var CUSTOM_KEY = "diet.custom.v1";   // 自訂食物（自己填的菜色，只有這台手機有）
+  var PROFILE_KEY = "diet.profile.v1";  // 性別／年齡／身高／活動量／目標／身體狀況
+  var ACT_KEY = "diet.activity.v1";     // 運動：{ "2026-12-30": [{type, min, kcal, ts}] }
   var WATER_KEY = "diet.water.v1";     // 喝水：{ "2026-12-30": [{ml, ts}, ...] }
   var WEIGHT_KEY = "diet.weight.v1";   // 體重：{ "2026-12-30": 65.4 }
   var DEFAULT_GOALS = { kcal: 2000, protein: 100, fat: 60, carb: 260, water: 2000 };
+
+  var DEFAULT_PROFILE = {
+    sex: "male", age: null, height: null, weight: null,
+    level: "1.375", goal: "maintain", conditions: [],
+    targetWeight: null, targetWeeks: null   // 目標體重（kg）與希望用幾週達成（留空＝安全速度）
+  };
+  var LEVELS = [
+    { k: "1.2", label: "久坐", note: "幾乎不運動、辦公室工作" },
+    { k: "1.375", label: "輕度", note: "每週 1–3 天輕度運動" },
+    { k: "1.55", label: "中度", note: "每週 3–5 天運動" },
+    { k: "1.725", label: "高度", note: "每週 6–7 天運動" },
+    { k: "1.9", label: "極高", note: "體力工作或每天兩次訓練" }
+  ];
+  var GOALS3 = [
+    { k: "maintain", label: "維持" },
+    { k: "lose", label: "減重" },
+    { k: "gain", label: "增重" }
+  ];
+  var CONDITIONS = [
+    { k: "sugar", label: "血糖偏高／糖尿病" },
+    { k: "bp", label: "高血壓" },
+    { k: "lipid", label: "血脂偏高" },
+    { k: "kidney", label: "腎臟病" },
+    { k: "gout", label: "痛風" },
+    { k: "pregnant", label: "懷孕／哺乳" }
+  ];
+  // MET 值取自運動代謝當量表（Compendium of Physical Activities）常用代表值
+  var METS = [
+    { k: "walk", label: "快走（5.6 km/h）", met: 4.3 },
+    { k: "run", label: "慢跑（8 km/h）", met: 8.3 },
+    { k: "bike", label: "騎腳踏車（休閒）", met: 6.8 },
+    { k: "swim", label: "游泳（慢）", met: 7.0 },
+    { k: "weights", label: "重量訓練", met: 5.0 },
+    { k: "yoga", label: "瑜珈／伸展", met: 2.5 },
+    { k: "rope", label: "跳繩", met: 11.0 },
+    { k: "badminton", label: "羽球", met: 5.5 }
+  ];
 
   var state = {
     foods: [], index: [], units: {}, meta: {},
@@ -34,6 +73,7 @@
     custom: [],                 // 自訂食物
     disp: {},                   // 官方名稱 → 顯示名稱
     water: {}, weight: {},      // 喝水（ml，按日期）／體重（kg，按日期）
+    profile: Object.assign({}, DEFAULT_PROFILE), activity: {},
     stats: { period: "week", offset: 0 },
     dataError: null
   };
@@ -104,6 +144,57 @@
   }
   function saveWeight() {
     try { localStorage.setItem(WEIGHT_KEY, JSON.stringify(state.weight)); } catch (err) {}
+  }
+  function loadProfile() {
+    try {
+      var p = JSON.parse(localStorage.getItem(PROFILE_KEY) || "{}");
+      state.profile = Object.assign({}, DEFAULT_PROFILE, p || {});
+      if (!Array.isArray(state.profile.conditions)) state.profile.conditions = [];
+    } catch (err) { state.profile = Object.assign({}, DEFAULT_PROFILE); }
+    try {
+      var a = JSON.parse(localStorage.getItem(ACT_KEY) || "{}");
+      state.activity = (a && typeof a === "object" && !Array.isArray(a)) ? a : {};
+    } catch (err) { state.activity = {}; }
+  }
+  function saveProfile() {
+    try { localStorage.setItem(PROFILE_KEY, JSON.stringify(state.profile)); } catch (err) {}
+  }
+  function saveActivity() {
+    try { localStorage.setItem(ACT_KEY, JSON.stringify(state.activity)); } catch (err) {}
+  }
+  function activityOf(key) {
+    return (state.activity[key] || []).slice().sort(function (a, b) { return a.ts - b.ts; });
+  }
+  function activityKcal(key) {
+    return activityOf(key).reduce(function (a, b) { return a + (Number(b.kcal) || 0); }, 0);
+  }
+  function addActivity(type, min, key) {
+    key = key || todayKey();
+    var m = METS.filter(function (x) { return x.k === type; })[0];
+    var bw = currentBodyWeight();
+    if (!m || !(min > 0) || !bw) return null;
+    // 標準估算式：kcal = MET × 3.5 × 體重(kg) ÷ 200 × 分鐘
+    var kcal = Math.round(m.met * 3.5 * bw.kg / 200 * min);
+    if (!state.activity[key]) state.activity[key] = [];
+    state.activity[key].push({ type: type, min: Math.round(min), kcal: kcal, ts: Date.now() });
+    saveActivity();
+    return kcal;
+  }
+  function removeActivity(key, ts) {
+    state.activity[key] = (state.activity[key] || []).filter(function (a) { return a.ts !== ts; });
+    if (!state.activity[key].length) delete state.activity[key];
+    saveActivity();
+  }
+  function currentBodyWeight() {
+    var w = weightOf(todayKey());
+    if (w) return { kg: w, from: "今天量的" };
+    var ks = weightKeys();
+    if (ks.length) {
+      var k = ks[ks.length - 1];
+      return { kg: Number(state.weight[k]), from: k.slice(5).replace("-", "/") + " 量的" };
+    }
+    if (Number(state.profile.weight) > 0) return { kg: Number(state.profile.weight), from: "設定填的" };
+    return null;
   }
 
   // ---------------------------------------------------------------- 喝水／體重（跟飲食同一套「日期字串」模型）
@@ -501,6 +592,420 @@
     return n;
   }
 
+  // ---------------------------------------------------------------- 身體資料與估算
+  function bmiTag(bmi) {
+    if (bmi < 18.5) return { label: "過輕", color: "#2f7fd4" };
+    if (bmi < 24) return { label: "正常", color: "#0f7b5f" };
+    if (bmi < 27) return { label: "過重", color: "#d98324" };
+    return { label: "肥胖", color: "#b02a2a" };
+  }
+  // BMI 分級用國健署成人標準（18.5／24／27）；BMR 用 Mifflin-St Jeor；
+  // TDEE＝BMR × 活動係數；建議攝取依目標加減。全部是估算，不是醫療建議。
+  function bodyStats() {
+    var p = state.profile;
+    var age = Number(p.age), h = Number(p.height);
+    var bw = currentBodyWeight();
+    if (!(age > 0) || !(h > 0) || !bw) return null;
+    var kg = bw.kg, m = h / 100;
+    var bmi = kg / (m * m);
+    var bmr = 10 * kg + 6.25 * h - 5 * age + (p.sex === "female" ? -161 : 5);
+    var pal = Number(p.level) || 1.375;
+    var tdee = bmr * pal;
+    var floor = p.sex === "female" ? 1200 : 1500;      // 不建議長期低於此值
+    var target = tdee, note = "維持目前體重";
+    if (p.goal === "lose") {
+      target = Math.max(floor, tdee - 400);
+      note = target >= tdee - 400 ? "每天比總消耗少 400 kcal（約每週 0.3–0.4 kg）" : "已到建議下限，減速會比較慢";
+    } else if (p.goal === "gain") {
+      target = tdee + 300; note = "每天比總消耗多 300 kcal";
+    }
+    var conds = (p.conditions || []).slice();
+    if (conds.indexOf("pregnant") > -1) { target += 300; note += "；懷孕／哺乳另加 300"; }
+    var carbR = 0.52, proR = 0.18;
+    if (conds.indexOf("sugar") > -1) { carbR = 0.45; proR = 0.20; }
+    else if (conds.indexOf("lipid") > -1) { carbR = 0.50; proR = 0.20; }
+    var fatR = Math.max(0.20, 1 - carbR - proR);
+
+    // 目標體重：有填就以它決定建議攝取（覆蓋上面的 ±400 通用值）
+    var plan = targetPlan(kg, m, tdee, floor, bmr);
+    if (plan) {
+      target = plan.kcal;
+      note = plan.dir === "lose" ? "比維持少吃 " + fmt(plan.delta) + " kcal／日"
+        : plan.dir === "gain" ? "比維持多吃 " + fmt(plan.delta) + " kcal／日"
+        : "維持目前體重";
+      // 減重／增重期把蛋白質拉到體重基準（1.6／1.7 g/kg），碳水補剩下的
+      if (plan.dir !== "keep") {
+        var needR = Math.min(0.30, plan.perKg * kg * 4 / target);
+        if (needR > proR) {
+          proR = needR;
+          carbR = 1 - proR - fatR;
+          if (carbR < 0.38) { carbR = 0.38; fatR = Math.max(0.20, 1 - proR - carbR); }
+        }
+      }
+      plan.proG = target * proR / 4;
+      plan.proR = proR;
+    }
+    return {
+      kg: kg, weightFrom: bw.from, bmi: bmi, tag: bmiTag(bmi),
+      bmr: bmr, tdee: tdee, target: target, pal: pal, note: note,
+      carbG: target * carbR / 4, proG: target * proR / 4, fatG: target * fatR / 9,
+      carbR: carbR, proR: proR, fatR: fatR,
+      idealMin: 18.5 * m * m, idealMax: 24 * m * m,
+      waterMl: Math.round(kg * 33 / 50) * 50,
+      conds: conds, plan: plan,
+      startKg: earliestWeight()
+    };
+  }
+
+  // 最早一筆體重（用來算「已經走了多少」）
+  function earliestWeight() {
+    var keys = Object.keys(state.weight || {}).sort();
+    if (!keys.length) return null;
+    return { key: keys[0], kg: state.weight[keys[0]] };
+  }
+
+  // 目標體重計畫：速度、每日熱量差、蛋白質、預計達成日
+  // 安全速度：減重每週 0.25–0.75 kg 且不超過體重的 1%；增重每週 0.25 kg
+  function targetPlan(kg, m, tdee, floor) {
+    var p = state.profile;
+    var tw = Number(p.targetWeight);
+    if (!(tw > 20)) return null;
+    var diff = tw - kg;
+    var dir = diff < -0.3 ? "lose" : diff > 0.3 ? "gain" : "keep";
+    var capPace = dir === "lose" ? Math.min(0.75, Math.max(0.25, kg * 0.01)) : 0.5;
+    var wantWeeks = Number(p.targetWeeks) > 0 ? Number(p.targetWeeks) : 0;
+    var pace = dir === "keep" ? 0
+      : wantWeeks ? Math.abs(diff) / wantWeeks
+      : (dir === "lose" ? Math.min(0.5, capPace) : 0.25);
+    pace = Math.round(pace * 100) / 100;
+    var weeks = pace > 0 ? Math.abs(diff) / pace : 0;
+    var delta = Math.round(pace * 7700 / 7);          // 1 kg 脂肪 ≈ 7700 kcal
+    var kcal = tdee;
+    var hitFloor = false;
+    if (dir === "lose") { kcal = tdee - delta; if (kcal < floor) { kcal = floor; hitFloor = true; } }
+    else if (dir === "gain") kcal = tdee + delta;
+    kcal = Math.round(kcal / 10) * 10;
+    // 撞到熱量下限時，實際能做到的速度與時間
+    var realPace = hitFloor ? Math.max(0.05, (tdee - kcal) * 7 / 7700) : pace;
+    var realWeeks = realPace > 0 ? Math.abs(diff) / realPace : 0;
+    return {
+      realPace: Math.round(realPace * 100) / 100,
+      realWeeks: Math.max(1, Math.round(realWeeks)),
+      realEta: realWeeks > 0 ? dateKeyOffset(Math.round(realWeeks * 7)) : todayKey(),
+      kg: tw, diff: diff, dir: dir, pace: pace, capPace: Math.round(capPace * 100) / 100,
+      paceOk: dir === "keep" || pace <= capPace + 0.005,
+      weeks: weeks, weeksShown: Math.max(1, Math.round(weeks)),
+      delta: Math.abs(Math.round(kcal - tdee)), kcal: kcal, hitFloor: hitFloor,
+      perKg: dir === "lose" ? 1.6 : dir === "gain" ? 1.7 : 1.2,
+      eta: weeks > 0 ? dateKeyOffset(Math.round(weeks * 7)) : todayKey(),
+      bmi: tw / (m * m),
+      kcalReal: tdee
+    };
+  }
+
+  // 依目標體重給的飲食建議（文字，不寫死數字）
+  function targetAdvice(st) {
+    var pl = st.plan, out = [];
+    if (!pl) return out;
+    if (!pl.paceOk) {
+      out.push("你設的 " + pl.weeksShown + " 週等於每週 " + fmt(pl.pace, 2) + " kg，比安全上限（每週 " +
+        fmt(pl.capPace, 2) + " kg）快，實際上做不到。" + (pl.hitFloor
+          ? "受熱量下限限制，只能做到每週約 " + fmt(pl.realPace, 2) + " kg、約 " + pl.realWeeks + " 週。"
+          : "掉太快常是掉肌肉和水分，也容易反彈，建議把週數拉長。"));
+    }
+    if (pl.bmi < 18.5) out.push("目標體重換算 BMI " + fmt(pl.bmi, 1) + "，低於正常範圍（18.5），不建議再往下設。");
+    else if (pl.bmi >= 27) out.push("目標體重換算 BMI " + fmt(pl.bmi, 1) + "，還在肥胖範圍；先以降到 BMI 24 左右（約 " +
+      fmt(24 * Math.pow(Number(state.profile.height) / 100, 2), 1) + " kg）為第一階段會比較穩。");
+    if (pl.hitFloor && pl.paceOk) out.push("照這個速度算出來的熱量會低於建議下限（" + (state.profile.sex === "female" ? "1200" : "1500") + " kcal），已幫你停在 " + fmt(pl.kcal) + " kcal——實際只能做到每週約 " + fmt(pl.realPace, 2) + " kg、約 " + pl.realWeeks + " 週達成，這是正常的。");
+
+    if (pl.dir === "lose") {
+      out.push("蛋白質固定在 " + fmt(st.proG) + " g／日（約體重 " + fmt(pl.perKg, 1) + " g/kg）：早餐 2 顆蛋或一杯無糖豆漿，午晚各一掌心魚／雞／豆製品。");
+      out.push("吃飯順序：先菜、再蛋白質、最後澱粉（一個拳頭）。同樣熱量，這樣排比較不會餓。");
+      out.push("每天比維持少吃 " + fmt(pl.delta) + " kcal。一次砍超過 500 很難撐，也容易代謝往下掉。");
+      out.push("最容易砍的一塊是含糖飲料：一杯全糖珍奶約 500 kcal，等於這個計畫一整天的熱量差。");
+      out.push("固定一天早上、上完廁所、空腹量體重，只看一週平均；單日 +0.8 kg 多半是水和食物重量。");
+      out.push("連續兩週沒動再調整：先每天少 100 kcal 或每天多走 2000 步，不要同時砍熱量又狂加運動。");
+    } else if (pl.dir === "gain") {
+      out.push("蛋白質拉到 " + fmt(st.proG) + " g／日（約 " + fmt(pl.perKg, 1) + " g/kg），每餐多一份全穀或一杯牛奶。");
+      out.push("重訓 2–3 次／週，體重每週 +0.25 kg 就夠；一個月超過 2 kg 多半是脂肪。");
+      out.push("吃不下就加「喝的熱量」：牛奶、豆漿、堅果打成果昔，比硬塞一碗飯容易。");
+    } else {
+      out.push("目標跟目前差不多，照 TDEE " + fmt(pl.kcalReal) + " kcal 吃就是維持，蛋白質 " + fmt(st.proG) + " g。");
+      out.push("維持期重點是蛋白質和活動量，不是盯熱量；每週量一次體重確認沒漂走就好。");
+    }
+    if (st.conds.indexOf("sugar") > -1 && pl.dir === "lose") {
+      out.push("血糖偏高又要減重：三餐時間固定、碳水不要低於 130 g，減重期間血糖藥或胰島素的劑量可能要調，一定要先跟醫師說。");
+    }
+    return out;
+  }
+  function conditionNotes(st) {
+    var out = [];
+    if (st.conds.indexOf("sugar") > -1) {
+      out.push("血糖偏高：碳水約 " + fmt(st.carbG) + " g（佔 " + fmt(st.carbR * 100) + "%），選全穀、蔬菜、豆類，固定時間吃、不要跳餐；有服藥或打胰島素請和醫師／營養師確認份數。");
+    }
+    if (st.conds.indexOf("bp") > -1) out.push("血壓：鈉建議一天少於 2400 mg（食鹽約 6 g），少吃加工品、湯汁、醃漬物。");
+    if (st.conds.indexOf("lipid") > -1) out.push("血脂：脂肪約 " + fmt(st.fatG) + " g（佔 " + fmt(st.fatR * 100) + "%），飽和脂肪少於 10%，多選魚、堅果、植物油。");
+    if (st.conds.indexOf("kidney") > -1) out.push("腎臟病：蛋白質、鉀、磷要個別化，這一頁的蛋白質數字不要直接照用，請先問營養師。");
+    if (st.conds.indexOf("gout") > -1) out.push("痛風：多喝水，避開內臟、濃湯、啤酒等高普林食物。");
+    if (st.conds.indexOf("pregnant") > -1) out.push("懷孕／哺乳：中後期約 +300 kcal、哺乳約 +500 kcal，實際依產檢醫師建議。");
+    if (!out.length) out.push("沒有勾選特殊狀況：以均衡飲食為主，全穀雜糧、豆魚蛋肉、蔬果、乳品、油脂堅果都要有。");
+    return out;
+  }
+
+  // ---------------------------------------------------------------- 畫面：身體資料
+  function renderBody() {
+    var p = state.profile;
+    view.innerHTML =
+      '<div class="card">' +
+        '<p class="card-title">身體資料</p>' +
+        '<p class="card-sub">只用來算下面的估算值，存在這台手機，不會上傳。</p>' +
+        '<div class="field"><label>性別</label>' +
+          '<div class="seg" id="sex-seg" style="margin:0;max-width:180px">' +
+            ['male', 'female'].map(function (k) {
+              return '<button data-sex="' + k + '" aria-pressed="' + (p.sex === k ? "true" : "false") + '">' +
+                (k === "male" ? "男" : "女") + "</button>";
+            }).join("") +
+          "</div>" +
+        "</div>" +
+        '<div class="field"><label>年齡</label>' +
+          '<input id="p-age" type="number" inputmode="numeric" min="10" max="100" value="' + (p.age || "") + '"></div>' +
+        '<div class="field"><label>身高（cm）</label>' +
+          '<input id="p-height" type="number" inputmode="numeric" min="100" max="230" value="' + (p.height || "") + '"></div>' +
+        '<div class="field"><label>體重（kg）</label>' +
+          '<input id="p-weight" type="number" inputmode="decimal" step="0.1" min="25" max="250" value="' + (p.weight || "") + '"></div>' +
+        '<p class="small" style="margin-top:6px">有在「今日」量體重時，會優先採用量的數字。</p>' +
+      "</div>" +
+      '<div class="card">' +
+        '<p class="card-title">活動量</p>' +
+        '<div class="chips wrap" id="level-chips" style="margin-top:4px">' +
+          LEVELS.map(function (l) {
+            return '<button class="chip" data-level="' + l.k + '" aria-pressed="' +
+              (String(p.level) === l.k ? "true" : "false") + '" title="' + esc(l.note) + '">' + l.label + "</button>";
+          }).join("") +
+        "</div>" +
+        '<p class="small" id="level-note" style="margin-top:8px"></p>' +
+      "</div>" +
+      '<div class="card">' +
+        '<p class="card-title">目標</p>' +
+        '<div class="seg" id="goal3-seg" style="margin:0">' +
+          GOALS3.map(function (g) {
+            return '<button data-goal3="' + g.k + '" aria-pressed="' + (p.goal === g.k ? "true" : "false") + '">' + g.label + "</button>";
+          }).join("") +
+        "</div>" +
+        '<p class="card-title" style="margin-top:16px">身體狀況（可多選）</p>' +
+        '<div class="chips wrap" id="cond-chips">' +
+          CONDITIONS.map(function (c) {
+            return '<button class="chip" data-cond="' + c.k + '" aria-pressed="' +
+              ((p.conditions || []).indexOf(c.k) > -1 ? "true" : "false") + '">' + c.label + "</button>";
+          }).join("") +
+        "</div>" +
+        '<p class="card-title" style="margin-top:16px">目標體重</p>' +
+        '<div class="field"><label>想達到（kg）</label>' +
+          '<input id="p-target" type="number" inputmode="decimal" step="0.1" min="30" max="200" placeholder="例如 65" value="' +
+            (p.targetWeight || "") + '"></div>' +
+        '<div class="field"><label>希望幾週達成</label>' +
+          '<input id="p-tweeks" type="number" inputmode="numeric" min="1" max="200" placeholder="留空＝用安全速度" value="' +
+            (p.targetWeeks || "") + '"></div>' +
+        '<p class="small" style="margin:8px 0 12px">填了目標體重，下面的建議熱量與飲食建議就會依它算；留空就只給通用的維持／減重數字。</p>' +
+        '<p class="small" style="margin-top:10px">勾選只會調整下面顯示的比例與提醒文字，不會更動你原本的紀錄。</p>' +
+      "</div>" +
+      '<div id="body-result"></div>' +
+      '<div class="card">' +
+        '<p class="card-title">運動消耗估算</p>' +
+        '<p class="card-sub">依體重與 MET 值估算，實際消耗會因強度、地形、氣溫而不同。</p>' +
+        '<div class="water-add">' +
+          '<select id="act-type" class="select">' +
+            METS.map(function (m) { return '<option value="' + m.k + '">' + esc(m.label) + "</option>"; }).join("") +
+          "</select>" +
+          '<input id="act-min" type="number" inputmode="numeric" min="1" max="600" placeholder="分鐘">' +
+          '<button class="mini-btn" id="act-calc">估算</button>' +
+        "</div>" +
+        '<p class="preview" id="act-preview" hidden><span>預估消耗</span><b id="act-kcal">—</b></p>' +
+        '<button class="btn secondary" id="act-save" style="margin-top:8px" disabled>記到今天的運動</button>' +
+      "</div>" +
+      '<p class="small" style="text-align:center">BMI、BMR、TDEE 與營養比例都是公式估算值，不是醫療診斷；有慢性病或懷孕請與醫師／營養師討論。</p>';
+
+    // 性別／目標
+    $("#sex-seg").addEventListener("click", function (e) {
+      var b = e.target.closest("button[data-sex]"); if (!b) return;
+      state.profile.sex = b.getAttribute("data-sex"); saveProfile(); render();
+    });
+    $("#goal3-seg").addEventListener("click", function (e) {
+      var b = e.target.closest("button[data-goal3]"); if (!b) return;
+      state.profile.goal = b.getAttribute("data-goal3"); saveProfile(); render();
+    });
+    // 數字欄位
+    [["#p-age", "age", 10, 100], ["#p-height", "height", 100, 230], ["#p-weight", "weight", 25, 250]].forEach(function (t) {
+      var el = $(t[0]);
+      el.addEventListener("change", function () {
+        var v = Number(el.value);
+        if (!isFinite(v) || v < t[2] || v > t[3]) { el.value = state.profile[t[1]] || ""; toast("請輸入 " + t[2] + "–" + t[3] + " 之間"); return; }
+        state.profile[t[1]] = v; saveProfile(); renderBodyResult();
+      });
+    });
+    // 目標體重／週數
+    [["#p-target", "targetWeight", 30, 200], ["#p-tweeks", "targetWeeks", 1, 200]].forEach(function (t) {
+      var el = $(t[0]);
+      el.addEventListener("change", function () {
+        if (el.value === "") { state.profile[t[1]] = null; saveProfile(); renderBodyResult(); return; }
+        var v = Number(el.value);
+        if (!isFinite(v) || v < t[2] || v > t[3]) { el.value = state.profile[t[1]] || ""; toast("請輸入 " + t[2] + "–" + t[3] + " 之間"); return; }
+        state.profile[t[1]] = v; saveProfile(); renderBodyResult();
+      });
+    });
+    // 活動量
+    $("#level-chips").addEventListener("click", function (e) {
+      var b = e.target.closest("button[data-level]"); if (!b) return;
+      state.profile.level = b.getAttribute("data-level"); saveProfile(); renderBodyResult();
+      Array.prototype.forEach.call(this.querySelectorAll(".chip"), function (c) {
+        c.setAttribute("aria-pressed", String(c.getAttribute("data-level") === state.profile.level));
+      });
+      updateLevelNote();
+    });
+    // 身體狀況
+    $("#cond-chips").addEventListener("click", function (e) {
+      var b = e.target.closest("button[data-cond]"); if (!b) return;
+      var k = b.getAttribute("data-cond");
+      var arr = state.profile.conditions || (state.profile.conditions = []);
+      var i = arr.indexOf(k);
+      if (i > -1) arr.splice(i, 1); else arr.push(k);
+      saveProfile();
+      b.setAttribute("aria-pressed", String(i < 0));
+      renderBodyResult();
+    });
+    // 運動估算
+    var lastCalc = null;
+    $("#act-calc").addEventListener("click", function () {
+      var type = $("#act-type").value, min = Number($("#act-min").value);
+      var m = METS.filter(function (x) { return x.k === type; })[0];
+      var bw = currentBodyWeight();
+      if (!(min > 0)) { toast("請輸入分鐘數"); return; }
+      if (!bw) { toast("先填體重或量一次體重"); return; }
+      var kcal = Math.round(m.met * 3.5 * bw.kg / 200 * min);
+      lastCalc = { type: type, min: min };
+      $("#act-preview").hidden = false;
+      $("#act-kcal").textContent = fmt(kcal) + " kcal";
+      $("#act-save").disabled = false;
+    });
+    $("#act-save").addEventListener("click", function () {
+      if (!lastCalc) return;
+      var kcal = addActivity(lastCalc.type, lastCalc.min);
+      if (kcal === null) { toast("資料不足，無法記錄"); return; }
+      toast("已記到今天的運動：" + fmt(kcal) + " kcal");
+      lastCalc = null;
+      $("#act-save").disabled = true;
+      $("#act-preview").hidden = true;
+      $("#act-min").value = "";
+    });
+
+    updateLevelNote();
+    renderBodyResult();
+  }
+
+  function updateLevelNote() {
+    var el = $("#level-note"); if (!el) return;
+    var l = LEVELS.filter(function (x) { return x.k === String(state.profile.level); })[0];
+    el.textContent = l ? l.note : "";
+  }
+
+  function renderBodyResult() {
+    var box = $("#body-result"); if (!box) return;
+    var st = bodyStats();
+    if (!st) {
+      box.innerHTML = '<div class="card"><p class="card-title">估算結果</p>' +
+        '<p class="card-sub">填好年齡、身高、體重就會出現 BMI、基礎代謝與建議攝取。</p></div>';
+      return;
+    }
+    var row = function (k, v) {
+      return '<div class="field"><span>' + k + '</span><span style="font-weight:600">' + v + "</span></div>";
+    };
+    var lvl = LEVELS.filter(function (x) { return x.k === String(st.pal); })[0];
+    box.innerHTML =
+      '<div class="card">' +
+        '<p class="card-title">估算結果</p>' +
+        '<div class="water-top">' +
+          '<div class="water-num">' + fmt(st.bmi, 1) + "<span>BMI</span></div>" +
+          '<div class="water-side">' + esc(st.kg.toFixed(1)) + " kg（" + esc(st.weightFrom) + "）<br>" +
+            '<b style="color:' + st.tag.color + '">' + st.tag.label + "</b></div>" +
+        "</div>" +
+        row("理想體重範圍", fmt(st.idealMin, 1) + "–" + fmt(st.idealMax, 1) + " kg") +
+        row("基礎代謝 BMR", fmt(st.bmr) + " kcal") +
+        row("總消耗 TDEE", fmt(st.tdee) + " kcal（" + (lvl ? lvl.label : "活動量 " + st.pal) + " × " + st.pal + "）") +
+        '<div class="field"><span>建議攝取</span><span style="font-weight:700;color:var(--accent);font-size:18px">' + fmt(st.target) + " kcal</span></div>" +
+        '<p class="small" style="margin:6px 0 12px">' + esc(st.note) + "</p>" +
+        '<div class="field"><span>蛋白質</span><span>' + fmt(st.proG) + " g（" + fmt(st.proR * 100) + "%）</span></div>" +
+        '<div class="field"><span>脂肪</span><span>' + fmt(st.fatG) + " g（" + fmt(st.fatR * 100) + "%）</span></div>" +
+        '<div class="field"><span>碳水化合物</span><span>' + fmt(st.carbG) + " g（" + fmt(st.carbR * 100) + "%）</span></div>" +
+        row("建議飲水", fmt(st.waterMl) + " ml") +
+        '<button class="btn" id="apply-goals" style="margin-top:12px">套用到每日目標</button>' +
+        '<p class="small" style="margin-top:8px">會把上面的熱量、三大營養素與飲水寫進「設定 → 每日目標」，你原本的目標會被換掉。</p>' +
+      "</div>" +
+      planCard(st) +
+      '<div class="card">' +
+        '<p class="card-title">依你的狀況提醒</p>' +
+        conditionNotes(st).map(function (t) { return '<p class="small" style="margin:0 0 8px;line-height:1.6">• ' + esc(t) + "</p>"; }).join("") +
+      "</div>";
+
+    function planCard(st) {
+      var pl = st.plan;
+      if (!pl) return "";
+      var start = st.startKg && st.startKg.kg > 0 ? st.startKg : null;
+      var totalMove = start && pl.dir !== "keep" ? Math.abs(start.kg - pl.kg) : 0;
+      var done = !start ? 0 : pl.dir === "lose" ? Math.max(0, start.kg - st.kg)
+        : pl.dir === "gain" ? Math.max(0, st.kg - start.kg) : 0;
+      var showBar = totalMove > 0.2 && done > 0.05;
+      var pct = totalMove > 0 ? Math.max(0, Math.min(100, done / totalMove * 100)) : 0;
+      var diffWord = pl.dir === "lose" ? "要減 " : pl.dir === "gain" ? "要增 " : "";
+      var arrow = pl.dir === "lose" ? "▼" : pl.dir === "gain" ? "▲" : "＝";
+      var row = function (k, v) {
+        return '<div class="field"><span>' + k + '</span><span style="font-weight:600">' + v + "</span></div>";
+      };
+      return '<div class="card">' +
+        '<p class="card-title">目標體重計畫</p>' +
+        '<div class="water-top">' +
+          '<div class="water-num">' + fmt(pl.kg, 1) + "<span>kg 目標</span></div>" +
+          '<div class="water-side">' + (pl.dir === "keep" ? "與目前相近" :
+            diffWord + fmt(Math.abs(pl.diff), 1) + " kg") + "<br>目前 " + fmt(st.kg, 1) + " kg</div>" +
+        "</div>" +
+        (showBar
+          ? '<div class="progress" style="margin:2px 0 10px"><i style="width:' + pct.toFixed(0) + '%;background:var(--accent)"></i></div>' +
+            '<p class="small" style="margin:-4px 0 10px">已走 ' + fmt(Math.min(done, totalMove), 1) + " / " + fmt(totalMove, 1) +
+            " kg（起點 " + fmt(start.kg, 1) + " kg，" + esc(start.key.slice(5).replace("-", "/")) + "）</p>"
+          : (start ? '<p class="small" style="margin:2px 0 10px">起點 ' + fmt(start.kg, 1) + " kg（" +
+              esc(start.key.slice(5).replace("-", "/")) + "）→ 現在 " + fmt(st.kg, 1) + " kg</p>" : "")) +
+        row("建議速度", pl.dir === "keep" ? "維持" : "每週 " + arrow + " " +
+          fmt(pl.hitFloor ? pl.realPace : pl.pace, 2) + " kg" +
+          (pl.hitFloor ? "（受熱量下限限制，做不到你設的 " + fmt(pl.pace, 2) + "）"
+            : "（安全上限 " + fmt(pl.capPace, 2) + "）")) +
+        row("每日熱量", fmt(pl.kcal) + " kcal（" + (pl.dir === "keep" ? "維持 TDEE " + fmt(pl.kcalReal)
+          : pl.hitFloor ? "已到下限，比維持少 " + fmt(pl.delta)
+          : "TDEE " + fmt(pl.kcalReal) + (pl.dir === "lose" ? " − " : " + ") + fmt(pl.delta)) + "）") +
+        row("蛋白質", fmt(st.proG) + " g" + (pl.dir === "keep" ? "" : "（約體重 " + fmt(pl.perKg, 1) + " g/kg）")) +
+        row("碳水／脂肪", fmt(st.carbG) + " g／" + fmt(st.fatG) + " g") +
+        row("目標 BMI", fmt(pl.bmi, 1) + "（" + bmiTag(pl.bmi).label + "）") +
+        row("預計達成", pl.dir === "keep" ? "—"
+          : (pl.hitFloor ? pl.realEta : pl.eta).slice(5).replace("-", "/") + "（約 " +
+            (pl.hitFloor ? pl.realWeeks : pl.weeksShown) + " 週）") +
+        (pl.paceOk ? "" : '<p class="warn" style="margin:10px 0 0">這個速度偏快，往下看建議。</p>') +
+        '<p class="card-title" style="margin:16px 0 6px">飲食上怎麼做</p>' +
+        targetAdvice(st).map(function (t) {
+          return '<p class="small" style="margin:0 0 8px;line-height:1.6">• ' + esc(t) + "</p>";
+        }).join("") +
+        '<p class="small" style="margin-top:6px">按上面「套用到每日目標」就會把 ' + fmt(pl.kcal) + " kcal 與這組營養素寫進設定。</p>" +
+      "</div>";
+    }
+
+    $("#apply-goals").addEventListener("click", function () {
+      state.goals.kcal = Math.round(st.target / 10) * 10;
+      state.goals.protein = Math.round(st.proG);
+      state.goals.fat = Math.round(st.fatG);
+      state.goals.carb = Math.round(st.carbG);
+      state.goals.water = st.waterMl;
+      saveGoals();
+      toast("已套用：熱量 " + state.goals.kcal + " kcal、飲水 " + state.goals.water + " ml");
+    });
+  }
+
   // ---------------------------------------------------------------- 畫面：搜尋
   function renderSearch() {
     var cats = ["全部"].concat(state.categories);
@@ -629,6 +1134,8 @@
     var wPct = Math.min(100, wGoal ? wMl / wGoal * 100 : 0);
     var weightToday = weightOf(todayKey());
     var weightPrev = lastWeightBefore(todayKey());
+    var actItems = activityOf(todayKey());
+    var actBurn = activityKcal(todayKey());
 
     var mealsHtml = MEALS.map(function (m) {
       var items = list.filter(function (e) { return e.meal === m.k; });
@@ -742,6 +1249,39 @@
                     fmt(Math.abs(weightToday - weightPrev.kg), 1) + " kg"))
             : "每天量一次就好，趨勢圖在「統計」頁。") +
         "</p>" +
+        (function () {
+          var pl = bodyStats() && bodyStats().plan;
+          if (!pl) return "";
+          var cur = weightToday === null ? (weightPrev ? weightPrev.kg : null) : weightToday;
+          var left = cur === null ? pl.diff : pl.kg - cur;
+          return '<p class="small" style="margin-top:4px">目標 ' + fmt(pl.kg, 1) + " kg · " +
+            (Math.abs(left) < 0.05 ? "達成了" : "還差 " + fmt(Math.abs(left), 1) + " kg") + "</p>";
+        })() +
+      "</div>" +
+      // 運動：用體重與 MET 估算消耗
+      '<div class="card">' +
+        '<p class="card-title">運動</p>' +
+        '<div class="water-top">' +
+          '<div class="water-num">' + fmt(actBurn) + "<span>kcal</span></div>" +
+          '<div class="water-side">今天消耗<br>' +
+            (actItems.length ? actItems.length + " 筆" : "還沒記錄") + "</div>" +
+        "</div>" +
+        (actItems.length
+          ? '<div class="act-list">' + actItems.map(function (a) {
+              var m = METS.filter(function (x) { return x.k === a.type; })[0];
+              return '<div class="act-item"><span>' + esc(m ? m.label : "運動") + " · " + fmt(a.min) + " 分鐘</span>" +
+                '<span class="act-kcal">' + fmt(a.kcal) + " kcal</span>" +
+                '<button class="icon-btn" data-act-del="' + a.ts + '" aria-label="刪除">✕</button></div>';
+            }).join("") + "</div>"
+          : "") +
+        '<div class="water-add">' +
+          '<select id="act-type" class="select">' +
+            METS.map(function (m) { return '<option value="' + m.k + '">' + esc(m.label) + "</option>"; }).join("") +
+          "</select>" +
+          '<input id="act-min" type="number" inputmode="numeric" min="1" max="600" placeholder="分鐘">' +
+          '<button class="mini-btn" id="act-add">記一筆</button>' +
+        "</div>" +
+        '<p class="small" style="margin-top:8px">依體重與 MET 估算，實際消耗因強度而異；BMR／TDEE 在「設定 → 身體資料」。</p>' +
       "</div>";
     view.querySelectorAll("[data-del]").forEach(function (b) {
       b.addEventListener("click", function () {
@@ -770,6 +1310,28 @@
         saveEntries();
         render();
         toast(added ? "已加入 " + mealLabel(meal) + " " + added + " 筆" : "這餐昨天記的今天已經有了");
+      });
+    });
+
+    // 運動：記一筆、刪一筆
+    if ($("#act-add")) {
+      var addAct = function () {
+        var type = $("#act-type").value;
+        var min = Number($("#act-min").value);
+        if (!(min > 0)) { toast("請輸入分鐘數"); return; }
+        if (!currentBodyWeight()) { toast("先量一次體重或到設定填體重"); return; }
+        var kcal = addActivity(type, min, todayKey());
+        render();
+        toast("已記錄運動 " + fmt(kcal) + " kcal");
+      };
+      $("#act-add").addEventListener("click", addAct);
+      $("#act-min").addEventListener("keydown", function (e) { if (e.key === "Enter") addAct(); });
+    }
+    view.querySelectorAll("[data-act-del]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        removeActivity(todayKey(), Number(b.getAttribute("data-act-del")));
+        render();
+        toast("已刪除運動紀錄");
       });
     });
 
@@ -926,6 +1488,10 @@
         row("目前連續記錄", streakDays() + " 天") +
         row("平均每日（有紀錄）", n ? fmt(sum / n) + " kcal" : "—") +
         row("期間總計", fmt(sum) + " kcal") +
+        row("運動消耗", (function () {
+          var burn = days.reduce(function (a, d) { return a + activityKcal(d.key); }, 0);
+          return burn ? fmt(burn) + " kcal" : "—";
+        })()) +
         row("落在目標 ±10%", n ? onTarget + " 天" : "—") +
         row("超過目標 10% 以上", n ? over + " 天" : "—") +
         (best && n ? row("吃最多的一天", best.key.slice(5).replace("-", "/") + "（" + fmt(best.kcal) + " kcal）") : "") +
@@ -973,7 +1539,13 @@
               })()
             : "—") +
           row("最高／最低", fmt(Math.max.apply(null, weightPts.map(function (p) { return p.kg; })), 1) + "／" +
-            fmt(Math.min.apply(null, weightPts.map(function (p) { return p.kg; })), 1) + " kg")
+            fmt(Math.min.apply(null, weightPts.map(function (p) { return p.kg; })), 1) + " kg") +
+          (function () {
+            var pl = (bodyStats() || {}).plan;
+            if (!pl) return "";
+            var lastKg = weightPts[weightPts.length - 1].kg, left = pl.kg - lastKg;
+            return row("距離目標", Math.abs(left) < 0.05 ? "達成了" : "還差 " + fmt(Math.abs(left), 1) + " kg（目標 " + fmt(pl.kg, 1) + "）");
+          })()
         ) : "") +
       "</div>" +
       '<p class="small" style="text-align:center">建議熱量與飲水量為個人設定值，非醫療建議。</p>';
@@ -997,6 +1569,8 @@
       if (!weightPts.length) return "";
       var W = 320, H = 108, padX = 16, padY = 16;
       var kgs = weightPts.map(function (p) { return p.kg; });
+      var tw = Number(state.profile.targetWeight) || null;
+      if (tw) kgs = kgs.concat([tw]);
       var lo = Math.min.apply(null, kgs), hi = Math.max.apply(null, kgs);
       if (hi - lo < 1) { lo = lo - 0.5; hi = hi + 0.5; }
       var span = Math.max(1, days.length - 1);
@@ -1019,6 +1593,12 @@
             'stroke-linejoin="round" stroke-linecap="round"></polyline>'
           : "") +
         dots +
+        (tw
+          ? '<line x1="' + padX + '" y1="' + y(tw).toFixed(1) + '" x2="' + (W - padX) + '" y2="' + y(tw).toFixed(1) +
+              '" stroke="#b06fc9" stroke-width="1.2" stroke-dasharray="4 3" opacity="0.75"></line>' +
+            '<text x="' + (W - padX - 2) + '" y="' + (y(tw) - 4).toFixed(1) + '" font-size="8.5" fill="#8a5fa0" text-anchor="end">目標 ' +
+              fmt(tw, 1) + "</text>"
+          : "") +
         '<text x="' + padX + '" y="11" font-size="9" fill="#6b7873">' + fmt(hi, 1) + "</text>" +
         '<text x="' + padX + '" y="' + (H - 3) + '" font-size="9" fill="#6b7873">' + fmt(lo, 1) + "</text>" +
         '<text x="' + (W - padX) + '" y="' + (H - 3) + '" font-size="9" fill="#6b7873" text-anchor="end">' +
@@ -1061,6 +1641,20 @@
         field("碳水化合物", "carb", g.carb, "g") +
         field("飲水（ml）", "water", g.water || 2000, "ml") +
         '<p class="small" style="margin-top:10px">飲水目標會影響「今日」頁的進度與統計頁的達標天數。</p>' +
+      "</div>" +
+      '<div class="card">' +
+        '<p class="card-title">身體資料</p>' +
+        (function () {
+          var bs = bodyStats();
+          if (!bs) return '<p class="card-sub">填性別、年齡、身高、體重，就能算 BMI、基礎代謝與建議攝取。</p>';
+          var pl = bs.plan;
+          return '<div class="field"><span>BMI</span><span style="font-weight:600">' + fmt(bs.bmi, 1) +
+            '（<span style="color:' + bs.tag.color + '">' + bs.tag.label + "</span>）</span></div>" +
+            (pl ? '<div class="field"><span>目標體重</span><span style="font-weight:600">' + fmt(pl.kg, 1) + " kg" +
+              (pl.dir === "keep" ? "（維持）" : "（還差 " + fmt(Math.abs(pl.diff), 1) + " kg）") + "</span></div>" : "") +
+            '<div class="field"><span>建議攝取</span><span style="font-weight:600">' + fmt(bs.target) + " kcal／日</span></div>";
+        })() +
+        '<a class="btn secondary" href="#/body" style="text-decoration:none;margin-top:10px">身體資料與建議攝取</a>' +
       "</div>" +
       '<div class="card">' +
         '<p class="card-title">資料</p>' +
@@ -1385,7 +1979,8 @@
     return {
       app: "diet-app", schema: 2, exportedAt: new Date().toISOString(),
       entries: state.entries, custom: state.custom,
-      water: state.water, weight: state.weight, goals: state.goals
+      water: state.water, weight: state.weight, goals: state.goals,
+      profile: state.profile, activity: state.activity
     };
   }
   function exportJson() {
@@ -1413,7 +2008,7 @@
     catch (err) { toast("JSON 格式錯誤，無法匯入"); return; }
     if (!data || typeof data !== "object") { toast("JSON 內容不是備份檔"); return; }
 
-    var addedE = 0, addedW = 0, addedKg = 0, addedC = 0;
+    var addedE = 0, addedW = 0, addedKg = 0, addedC = 0, addedAct = 0, addedProfile = false;
 
     // 飲食紀錄：用紀錄時間去重，不覆蓋既有資料
     if (Array.isArray(data.entries)) {
@@ -1475,6 +2070,33 @@
       mergeCustom();
     }
 
+    // 身體資料與運動：直接補上（沒填過才寫入，不覆蓋手機上已填的）
+    if (data.profile && typeof data.profile === "object") {
+      var pf = state.profile;
+      var blank = !Number(pf.age) && !Number(pf.height);
+      if (blank) {
+        state.profile = Object.assign({}, DEFAULT_PROFILE, data.profile);
+        if (!Array.isArray(state.profile.conditions)) state.profile.conditions = [];
+        saveProfile();
+        addedProfile = true;
+      }
+    }
+    if (data.activity && typeof data.activity === "object") {
+      Object.keys(data.activity).forEach(function (k) {
+        var list = Array.isArray(data.activity[k]) ? data.activity[k] : [];
+        var seenA = {};
+        (state.activity[k] || []).forEach(function (x) { seenA[x.ts] = 1; });
+        list.forEach(function (x) {
+          if (!x || !(Number(x.kcal) > 0) || seenA[x.ts]) return;
+          if (!state.activity[k]) state.activity[k] = [];
+          state.activity[k].push({ type: x.type || "walk", min: Number(x.min) || 0, kcal: Number(x.kcal), ts: Number(x.ts) || Date.now() });
+          seenA[x.ts] = 1;
+          addedAct++;
+        });
+      });
+      saveActivity();
+    }
+
     // 目標：本地還是預設值（沒被調過）才套用備份裡的設定，不覆蓋手機上已改過的值
     if (data.goals && typeof data.goals === "object") {
       var changed = false;
@@ -1492,6 +2114,8 @@
     if (addedW) bits.push("喝水 " + addedW + " 次");
     if (addedKg) bits.push("體重 " + addedKg + " 天");
     if (addedC) bits.push("自訂食物 " + addedC + " 種");
+    if (addedAct) bits.push("運動 " + addedAct + " 筆");
+    if (addedProfile) bits.push("身體資料");
     toast(bits.length ? "已匯入 " + bits.join("、") : "沒有新資料（都是已存在的紀錄）");
   }
 
@@ -1725,9 +2349,10 @@
 
   // ---------------------------------------------------------------- 路由
   var ROUTES = { search: renderSearch, today: renderToday, stats: renderStats,
-                 settings: renderSettings, custom: renderCustom, about: renderAbout };
+                 settings: renderSettings, custom: renderCustom, about: renderAbout,
+                 body: renderBody };
   var TITLES = { search: "搜尋食物", today: "今日", stats: "統計",
-                 settings: "設定", custom: "自訂食物", about: "關於" };
+                 settings: "設定", custom: "自訂食物", about: "關於", body: "身體資料" };
 
   function currentRoute() {
     var h = (location.hash || "").replace(/^#\/?/, "");
@@ -1807,6 +2432,14 @@
                 : " · " + (kg > prev.kg ? "多了 " : "少了 ") + fmt(Math.abs(kg - prev.kg), 1) + " kg")
             : "今天還沒量") +
         "</div>" +
+        (function () {
+          var bs = bodyStats(), pl = bs && bs.plan;
+          if (!pl) return "";
+          var cur = kg === null ? (prev ? prev.kg : null) : kg;
+          var left = cur === null ? pl.diff : pl.kg - cur;
+          return '<div class="side-sub">目標 ' + fmt(pl.kg, 1) + " kg · " +
+            (Math.abs(left) < 0.05 ? "達成了" : "還差 " + fmt(Math.abs(left), 1) + " kg") + "</div>";
+        })() +
       "</div>" +
       '<a class="btn secondary side-link" href="#/today" style="text-decoration:none">去今日頁記錄 →</a>';
   }
@@ -1863,6 +2496,7 @@
     setTodayChip();
     loadLocal();
     loadWaterWeight();
+    loadProfile();
     loadCustom();
     view.innerHTML = '<div class="empty"><b>正在載入食物資料…</b>第一次開啟需要幾秒鐘。</div>';
     Promise.all([loadData(), loadPortionTable()]).then(function () {
