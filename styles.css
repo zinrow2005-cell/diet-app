@@ -103,12 +103,33 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
   background: var(--card); border: 1px solid var(--line); border-radius: 12px;
   padding: 12px; text-align: left; font: inherit; color: inherit;
 }
+.food { cursor: pointer; }
 .food:active { background: #f0f4f1; }
+
+/* 我的最愛：每列右邊的星標 */
+.food .fav {
+  flex: 0 0 auto; border: 0; background: none; padding: 2px 0 2px 2px;
+  font-size: 17px; line-height: 1; color: #c4ccc7; cursor: pointer;
+}
+.food .fav[aria-pressed="true"] { color: #e8a80d; }
+.food .fav:hover { color: #e8a80d; }
+.fav-tip {
+  border: 1px dashed var(--line); border-radius: 12px; padding: 10px 12px;
+  color: var(--muted); font-size: 12.5px; line-height: 1.5;
+}
 .food-main { flex: 1; min-width: 0; }
 .food-name {
   font-weight: 600; font-size: 15px; display: block;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.ntag {
+  display: inline-block; margin-left: 6px; padding: 1px 5px; border-radius: 5px;
+  font-size: 10.5px; font-weight: 600; line-height: 1.35; vertical-align: 1px;
+  border: 1px solid transparent;
+}
+.nt-sugar { background: #fff1e8; color: #b4530f; border-color: #f3d2bb; }
+.nt-sodium { background: #eef3fb; color: #2b5c9c; border-color: #cfdcef; }
+.nt-fat { background: #f5eefb; color: #7b3fa8; border-color: #e0d1ee; }
 .food-sub {
   display: block; font-size: 12px; color: var(--muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -119,6 +140,47 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
 }
 .food-kcal small { font-size: 10px; font-weight: 400; color: var(--muted); }
 
+/* 補記某一天時的提示條（搜尋頁最上面） */
+/* 還能吃什麼 */
+.sugg-list { display: flex; flex-direction: column; gap: 6px; }
+.sugg-row {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  background: #f7faf8; border: 1px solid var(--line); border-radius: 10px;
+  padding: 9px 11px; text-align: left; font: inherit; color: inherit; cursor: pointer;
+}
+.sugg-row:hover { background: #f0f6f2; }
+.sugg-main { flex: 1; min-width: 0; }
+.sugg-name { display: block; font-weight: 600; font-size: 14.5px; }
+.sugg-sub { display: block; font-size: 12px; color: var(--muted); margin-top: 1px; }
+.sugg-kcal { flex: 0 0 auto; font-weight: 700; font-size: 14.5px; color: var(--kcal); }
+.sugg-kcal small { font-size: 10px; font-weight: 400; color: var(--muted); margin-left: 2px; }
+
+.day-hint {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  background: #fff7e6; border: 1px solid #f0d9a8; color: #7a5b12;
+  border-radius: 10px; padding: 8px 10px; font-size: 12.5px; margin-bottom: 8px;
+}
+.day-hint .mini-btn { background: #fff; border-color: #e6cf9c; color: #7a5b12; }
+
+/* ---------- 今日：日期切換 ---------- */
+.daybar {
+  display: flex; align-items: center; gap: 10px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+  padding: 8px 10px; margin-bottom: 10px;
+}
+.day-nav {
+  flex: 0 0 auto; width: 34px; height: 34px; border-radius: 10px;
+  border: 1px solid var(--line); background: #f7faf8; color: var(--text);
+  font-size: 17px; line-height: 1; cursor: pointer;
+}
+.day-nav:disabled { opacity: .35; cursor: default; }
+.day-mid { flex: 1; min-width: 0; text-align: center; position: relative; }
+.day-main { font-weight: 700; font-size: 15px; }
+.day-sub { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+.day-pick {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  opacity: 0; cursor: pointer; border: 0;
+}
 /* ---------- 今日 ---------- */
 .hero { text-align: center; padding: 18px 14px 16px; }
 .hero-kcal { font-size: 40px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; }
@@ -128,7 +190,8 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
 .progress { height: 8px; border-radius: 999px; background: #edf1ee; overflow: hidden; margin-top: 10px; }
 .progress > i { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
 
-.macros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; }
+.macros { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 14px; }
+@media (min-width: 560px) { .macros { grid-template-columns: repeat(4, 1fr); } }
 .macro { background: #fafcfb; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; text-align: left; }
 .macro-label { font-size: 11px; color: var(--muted); }
 .macro-value { font-size: 16px; font-weight: 700; }
@@ -361,9 +424,9 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
 
 @media (min-width: 1000px) {
   body { padding-bottom: 24px; padding-left: 96px; }
-  .topbar-inner { max-width: 1180px; padding: 12px 24px; }
+  .topbar-inner { max-width: 1400px; padding: 12px 24px; }
   .layout {
-    max-width: 1180px; margin: 0 auto; padding: 18px 24px 40px;
+    max-width: 1400px; margin: 0 auto; padding: 18px 24px 40px;
     display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 22px; align-items: start;
   }
   .view { max-width: none; padding: 0; }
@@ -380,6 +443,8 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
   .tab-icon { font-size: 20px; }
   .tab.active { background: var(--accent-soft); }
 
+  /* 分類標籤在桌機直接換行，全部看得到，不用橫向捲動 */
+  .chips:not(.wrap) { flex-wrap: wrap; overflow-x: visible; padding-bottom: 0; }
   .food-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .food-list > .section-title, .food-list > .empty { grid-column: 1 / -1; }
   .bars:not(.month) { justify-content: space-around; }
@@ -432,3 +497,187 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
   padding: 8px 10px;
   border-radius: 6px;
 }
+
+/* 超大螢幕（1600px 以上）：內容再放寬、食物清單三欄 */
+@media (min-width: 1600px) {
+  .topbar-inner, .layout { max-width: 1560px; }
+  .food-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* 今日頁收起右欄時，主內容吃滿寬度 */
+@media (min-width: 1000px) {
+  .layout.no-side { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 1200px) {
+  .layout.no-side .route-today { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* ---------- 料理（組合） ---------- */
+.mode-seg { margin: 0 0 10px; }
+.mode-seg button { font-size: 13px; padding: 9px 4px; }
+
+.badge {
+  display: inline-block; margin-left: 6px; padding: 1px 6px;
+  border-radius: 6px; font-size: 10px; font-weight: 600; vertical-align: 2px;
+  background: #eef2ef; color: #4a5a52; white-space: nowrap;
+}
+.badge.ok { background: #e3f2ea; color: #0b6449; }
+.badge.est { background: #fdf3e6; color: #a2621a; }
+.badge.mine { background: #e8eefa; color: #2b4a86; }
+.badge.brand { background: #fdeaea; color: #a3282b; }
+.food-name .badge, .sheet h2 .badge { margin-left: 6px; vertical-align: 2px; }
+
+.tiny { display: block; font-size: 12px; font-weight: 400; color: #2c6b58; margin-top: 2px; }
+
+.dish-items { margin: 4px 0 12px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; background: #fbfdfc; }
+.dish-items summary { font-size: 13px; color: var(--muted); cursor: pointer; }
+.dish-items .recipe-row { border-bottom: 0; padding: 5px 0; }
+
+.recipe-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 2px; border-bottom: 1px solid var(--line); font-size: 14px;
+}
+.recipe-row:last-child { border-bottom: 0; }
+.rr-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-g { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.rr-k { color: var(--kcal); font-weight: 700; font-size: 13px; white-space: nowrap; }
+.rr-in {
+  width: 68px; text-align: right; font-size: 15px; padding: 6px 8px;
+  border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--text);
+}
+.rr-in + .rr-g.unit { margin-left: -4px; color: var(--muted); font-size: 12px; }
+.rr-del {
+  border: 0; background: #f4f6f5; color: #8a9791; border-radius: 8px;
+  width: 26px; height: 26px; font-size: 12px; line-height: 1; flex: 0 0 auto;
+}
+
+.recipe-total {
+  margin-top: 12px; padding: 12px; border-radius: 12px;
+  background: var(--accent-soft); color: #0b5c47;
+}
+.rt-main { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; }
+.rt-main b { font-size: 22px; }
+.rt-sub { font-size: 12px; margin-top: 4px; color: #2c6b58; }
+
+#ing-list .food { background: #fbfdfc; }
+#ing-list:empty { display: none; }
+
+/* ---- 統計：吃最多排行 / 外食比例 / 餐別分布 ---- */
+.rank-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0;
+  border-bottom: 1px solid var(--line, #eef2ef); }
+.rank-row:last-of-type { border-bottom: 0; }
+.rank-no { flex: 0 0 20px; height: 20px; border-radius: 50%; background: #eef2ef;
+  color: #5a6b64; font-size: 11px; font-weight: 700; display: flex;
+  align-items: center; justify-content: center; margin-top: 2px; }
+.rank-main { flex: 1 1 auto; min-width: 0; }
+.rank-name { display: block; font-size: 14px; font-weight: 600; line-height: 1.35; }
+.rank-name .badge { margin-left: 6px; vertical-align: 2px; }
+.rank-sub { display: block; font-size: 11.5px; color: var(--muted); margin: 2px 0 5px; }
+.rank-track { display: block; height: 6px; border-radius: 999px; background: #eef2ef; overflow: hidden; }
+.rank-fill { display: block; height: 100%; background: #d9871f; border-radius: 999px; }
+.rank-val { flex: 0 0 auto; text-align: right; font-size: 14px; font-weight: 700; color: #b56b10; }
+.rank-val small { display: block; font-size: 9.5px; font-weight: 500; color: var(--muted); }
+.rank-pct { display: block; font-size: 10.5px; font-weight: 600; color: #8a6a3a; }
+.split-bar { display: flex; height: 10px; border-radius: 999px; overflow: hidden;
+  background: var(--accent); margin: 12px 0 6px; }
+.split-out { display: block; height: 100%; background: #a3282b; }
+.split-note { font-size: 11.5px; color: var(--muted); line-height: 1.5; margin: 0; }
+.meal-row { display: flex; align-items: center; gap: 9px; padding: 6px 0; }
+.meal-name { flex: 0 0 32px; font-size: 13px; }
+.meal-track { flex: 1 1 auto; height: 8px; border-radius: 999px; background: #eef2ef; overflow: hidden; }
+.meal-fill { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
+.meal-val { flex: 0 0 auto; font-size: 12.5px; color: #4a5751; min-width: 96px; text-align: right; }
+.meal-pct { display: inline-block; min-width: 34px; margin-left: 6px; color: var(--muted); font-size: 11px; }
+@media (min-width: 1000px) {
+  .meal-val { min-width: 120px; }
+}
+
+/* ---- 統計：跟上週比 / 再記一次 ---- */
+.re-btn { flex: 0 0 30px; width: 30px; height: 30px; margin-left: 6px; padding: 0;
+  border: 1px solid #cfe0d8; background: #fff; color: var(--accent);
+  border-radius: 50%; font-size: 15px; line-height: 1; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; align-self: center; }
+.re-btn:active { background: var(--accent-soft); transform: scale(0.94); }
+.re-btn:hover { background: var(--accent-soft); }
+.verdict { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px;
+  background: #f7f4ec; color: #6b4f1d; font-size: 13px; line-height: 1.6; }
+.verdict::before { content: "▸ "; color: #b8851f; }
+.cmp-empty { margin: 6px 0 0; font-size: 13px; color: var(--muted); line-height: 1.6; }
+.field .tiny { font-weight: 400; color: var(--muted); font-size: 11.5px; margin-left: 2px; }
+
+/* ---- 今日：常用組合 ---- */
+.meal-head { flex-wrap: wrap; gap: 6px; }
+.meal-head-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.meal-head-right .mini-btn { margin-left: 0; }
+.set-row { display: flex; align-items: center; gap: 8px; padding: 9px 0;
+  border-bottom: 1px solid var(--line); }
+.set-row:last-child { border-bottom: 0; }
+.set-main { flex: 1 1 auto; min-width: 0; }
+.set-name { display: block; font-size: 14px; font-weight: 600; }
+.set-sub { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+.set-row .mini-btn { flex: 0 0 auto; }
+.set-row .icon-btn { flex: 0 0 auto; }
+.set-list { display: block; }
+@media (min-width: 1000px) {
+  .route-today > .card.sets { grid-column: 1 / -1; }
+  .set-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 22px; }
+  .set-list .set-row:nth-last-child(-n+1) { border-bottom: 0; }
+}
+
+/* ---- 報表：列印時輸出一頁表格（螢幕上不顯示） ---- */
+.print-only { display: none; }
+.print-sheet { display: none; }
+
+@media print {
+  @page { size: A4 portrait; margin: 11mm 10mm; }
+  html, body { background: #fff !important; padding: 0 !important; margin: 0 !important; }
+  .topbar, .tabbar, .side, .sheet-backdrop, #toast, .noprint { display: none !important; }
+  .layout, .layout.no-side { display: block !important; max-width: none !important;
+    grid-template-columns: none !important; padding: 0 !important; }
+  .view { padding: 0 !important; max-width: none !important; }
+  .route-stats { display: block !important; }
+  .route-stats > *:not(.print-sheet) { display: none !important; }
+  .print-sheet { width: 100% !important; max-width: none !important; }
+
+  .print-sheet { display: block !important; color: #111;
+    font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; }
+  .print-sheet .p-h1 { font-size: 17px; font-weight: 700; margin: 0 0 2px; }
+  .print-sheet .p-sub { font-size: 10px; color: #666; margin: 0 0 8px; }
+  .print-sheet .p-h2 { font-size: 11px; font-weight: 700; color: #1b6b4b;
+    margin: 9px 0 3px; padding-bottom: 2px; border-bottom: 1px solid #cfe0d6; }
+  .print-sheet .p-tbl { width: 100%; border-collapse: collapse; font-size: 9.5px; line-height: 1.45; }
+  .print-sheet .p-tbl th.n { text-align: right; }
+  .print-sheet .p-tbl th { text-align: left; font-weight: 600; color: #555;
+    border-bottom: 1px solid #cfd8d3; padding: 2px 4px; }
+  .print-sheet .p-tbl td { border-bottom: 1px solid #e8eeea; padding: 2px 4px; }
+  .print-sheet .p-tbl td.n { text-align: right; white-space: nowrap; }
+  .print-sheet .p-tbl.p-2col td { width: 34%; }
+  .print-sheet .p-tbl.kv { table-layout: fixed; }
+  .print-sheet .p-tbl.kv th:first-child, .print-sheet .p-tbl.kv td:first-child { width: 44%; }
+  .print-sheet .p-tbl.kv th:nth-child(2), .print-sheet .p-tbl.kv td:nth-child(2) { width: 26%; }
+  .print-sheet .p-note { font-size: 9.5px; margin: 3px 0 0; color: #333;
+    background: #f4f8f5; border-left: 2px solid #2f8f67; padding: 3px 6px; }
+  .print-sheet .p-foot { font-size: 8.5px; color: #777; margin: 10px 0 0; }
+  .print-sheet tr, .print-sheet .p-h2 { break-inside: avoid; page-break-inside: avoid; }
+}
+
+/* ---- 待補清單（查不到就記一筆） ---- */
+.miss-list { margin-top: 8px; border-top: 1px solid var(--line); }
+.miss-row {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line);
+}
+.miss-name { font-size: 15px; font-weight: 500; display: flex; align-items: center; gap: 6px; }
+.miss-n {
+  font-size: 12px; font-weight: 700; color: #8a6a1f; background: #f6edd6;
+  border-radius: 999px; padding: 1px 7px;
+}
+.miss-acts { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.miss-acts .mini-btn { padding: 4px 9px; font-size: 12px; }
+
+/* 手搖飲甜度 */
+.sweet-block { margin-top: 12px; }
+.sweet-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); margin: 0 2px; }
+.sweet-head > span:first-child { font-weight: 700; color: var(--ink); }
+.sweet-block .seg { margin-top: 6px; flex-wrap: wrap; }
+.sweet-block .seg button { flex: 0 0 auto; padding: 6px 12px; font-size: 13px; }

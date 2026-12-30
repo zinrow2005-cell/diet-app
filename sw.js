@@ -1,12 +1,13 @@
 /* 離線快取：App 外殼用 cache-first，食物資料用 stale-while-revalidate（先給舊資料，背景更新） */
-const CACHE = "diet-shell-v8";
+const CACHE = "diet-shell-v22";
 const SHELL = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
   "./manifest.webmanifest",
-  "./icon.svg"
+  "./icon.svg",
+  "./data/dishes.json"
 ];
 
 self.addEventListener("install", (event) => {
@@ -31,7 +32,7 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
 
   // 食物資料：先回快取，同時背景更新
-  if (url.pathname.endsWith("/data/foods.json")) {
+  if (url.pathname.endsWith("/data/foods.json") || url.pathname.endsWith("/data/dishes.json")) {
     event.respondWith(
       caches.open(CACHE).then(async (cache) => {
         const cached = await cache.match(req);
