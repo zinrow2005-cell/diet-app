@@ -35,6 +35,7 @@
   var ACT_KEY = "diet.activity.v1";     // 運動：{ "2026-12-30": [{type, min, kcal, ts}] }
   var WATER_KEY = "diet.water.v1";     // 喝水：{ "2026-12-30": [{ml, ts}, ...] }
   var WEIGHT_KEY = "diet.weight.v1";   // 體重：{ "2026-12-30": 65.4 }
+  var LAB_KEY = "diet.labs.v1";        // 檢驗數值：{ "2026-12-30": {fpg, hba1c, creat, egfr, ua} }
   var MISS_KEY = "diet.misses.v1";     // 查不到的東西：[{name, n, ts}] —— 之後補資料的清單
   var FAV_KEY = "diet.favs.v1";        // 我的最愛：{ foods: [食物 id], dishes: [料理 numId] }
   var DEFAULT_GOALS = { kcal: 2000, protein: 100, fat: 60, carb: 260, water: 2000 };
@@ -42,7 +43,8 @@
   var DEFAULT_PROFILE = {
     sex: "male", age: null, height: null, weight: null,
     level: "1.375", goal: "maintain", conditions: [],
-    targetWeight: null, targetWeeks: null   // 目標體重（kg）與希望用幾週達成（留空＝安全速度）
+    targetWeight: null, targetWeeks: null,  // 目標體重（kg）與希望用幾週達成（留空＝安全速度）
+    exGoal: "glucose_weight_recovery", exTime: "standard", exFoot: "auto"  // 運動情境：目標／時間／腳況
   };
   var LEVELS = [
     { k: "1.2", label: "久坐", note: "幾乎不運動、辦公室工作" },
@@ -64,16 +66,247 @@
     { k: "gout", label: "痛風" },
     { k: "pregnant", label: "懷孕／哺乳" }
   ];
-  // MET 值取自運動代謝當量表（Compendium of Physical Activities）常用代表值
+  // MET 值取自運動代謝當量表（Compendium of Physical Activities）常用代表值；
+  // 舊版 8 個 key（walk/run/bike/swim/weights/yoga/rope/badminton）保留，舊紀錄照樣算得出來。
   var METS = [
-    { k: "walk", label: "快走（5.6 km/h）", met: 4.3 },
-    { k: "run", label: "慢跑（8 km/h）", met: 8.3 },
-    { k: "bike", label: "騎腳踏車（休閒）", met: 6.8 },
-    { k: "swim", label: "游泳（慢）", met: 7.0 },
-    { k: "weights", label: "重量訓練", met: 5.0 },
-    { k: "yoga", label: "瑜珈／伸展", met: 2.5 },
-    { k: "rope", label: "跳繩", met: 11.0 },
-    { k: "badminton", label: "羽球", met: 5.5 }
+    { k: "hiking_light", label: "健行輕量", met: 5.3, cat: "走路・跑步" },
+    { k: "jog_slow", label: "慢跑", met: 7.0, cat: "走路・跑步" },
+    { k: "run", label: "慢跑（8 km/h）", met: 8.3, cat: "走路・跑步" , old: 1 },
+    { k: "run_easy", label: "輕鬆跑", met: 8.3, cat: "走路・跑步" },
+    { k: "stairs_slow", label: "慢爬樓梯", met: 4.0, cat: "走路・跑步" },
+    { k: "step_in_place_light", label: "原地踏步", met: 2.5, cat: "走路・跑步" },
+    { k: "step_up_low", label: "低階踏步", met: 3.5, cat: "走路・跑步" },
+    { k: "walk", label: "快走（5.6 km/h）", met: 4.3, cat: "走路・跑步" , old: 1 },
+    { k: "walk_brisk", label: "快走", met: 4.3, cat: "走路・跑步" },
+    { k: "walk_normal", label: "一般走路", met: 3.3, cat: "走路・跑步" },
+    { k: "walk_slow", label: "慢走", met: 2.5, cat: "走路・跑步" },
+    { k: "walking_uphill", label: "上坡走路", met: 5.3, cat: "走路・跑步" },
+    { k: "bike", label: "騎腳踏車（休閒）", met: 6.8, cat: "有氧・器械" },
+    { k: "cardio_dance_light", label: "跳舞輕量", met: 4.0, cat: "有氧・器械" },
+    { k: "cardio_dance_moderate", label: "跳舞中等", met: 5.5, cat: "有氧・器械" },
+    { k: "cycling_light", label: "戶外腳踏車輕鬆", met: 4.0, cat: "有氧・器械" },
+    { k: "elliptical_light", label: "滑步機輕鬆", met: 4.5, cat: "有氧・器械" },
+    { k: "elliptical_moderate", label: "滑步機中等", met: 5.5, cat: "有氧・器械" },
+    { k: "stationary_bike_light", label: "健身車輕鬆", met: 3.5, cat: "有氧・器械" },
+    { k: "stationary_bike_moderate", label: "健身車中等", met: 5.5, cat: "有氧・器械" },
+    { k: "swim", label: "游泳（慢）", met: 7.0, cat: "有氧・器械" },
+    { k: "swim_easy", label: "游泳輕鬆", met: 5.8, cat: "有氧・器械" },
+    { k: "water_walk", label: "水中走路", met: 3.0, cat: "有氧・器械" },
+    { k: "burpee_slow", label: "波比跳慢速", met: 6.5, cat: "有氧・間歇" },
+    { k: "hiit_light", label: "低量間歇訓練", met: 6.0, cat: "有氧・間歇" },
+    { k: "jumping_jacks_light", label: "開合跳輕量", met: 5.0, cat: "有氧・間歇" },
+    { k: "mountain_climber_slow", label: "登山者慢速", met: 6.0, cat: "有氧・間歇" },
+    { k: "rope", label: "跳繩", met: 11.0, cat: "有氧・間歇" },
+    { k: "rope_skip_light", label: "跳繩輕量", met: 8.0, cat: "有氧・間歇" },
+    { k: "shadow_boxing_standing", label: "站姿空拳/拳擊有氧", met: 4.5, cat: "有氧・間歇" },
+    { k: "band_chest_press", label: "彈力帶胸推", met: 2.8, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "band_external_rotation", label: "彈力帶肩外旋", met: 2.3, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "band_face_pull", label: "彈力帶臉拉", met: 2.5, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "band_pallof_press", label: "彈力帶抗旋轉", met: 2.5, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "dumbbell_biceps_curl", label: "啞鈴二頭彎舉", met: 3.5, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "dumbbell_chest_press_floor", label: "地板啞鈴臥推", met: 4.0, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "dumbbell_core_side_bend", label: "啞鈴側彎", met: 3.3, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "dumbbell_deadlift_light", label: "啞鈴硬舉輕量", met: 4.5, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "dumbbell_farmer_carry_light", label: "啞鈴農夫走路輕量", met: 4.5, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "dumbbell_front_raise", label: "啞鈴前平舉", met: 3.3, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "dumbbell_goblet_squat", label: "啞鈴杯式深蹲", met: 5.0, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "dumbbell_lateral_raise", label: "啞鈴側平舉", met: 3.5, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "dumbbell_light", label: "啞鈴組合", met: 3.5, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "dumbbell_reverse_fly_light", label: "啞鈴反向飛鳥輕量", met: 3.3, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "dumbbell_row", label: "啞鈴划船", met: 4.0, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "dumbbell_seated_curl", label: "坐姿啞鈴彎舉", met: 3.0, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "dumbbell_seated_press", label: "坐姿啞鈴肩推", met: 3.5, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "dumbbell_shoulder_press", label: "啞鈴肩推", met: 4.0, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "dumbbell_shrug", label: "啞鈴聳肩", met: 3.0, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "dumbbell_triceps_extension", label: "啞鈴三頭伸展", met: 3.0, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "dumbbell_upper", label: "坐姿上肢啞鈴", met: 3.0, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "dumbbell_wrist_curl", label: "啞鈴腕彎舉", met: 2.5, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "resistance_band_light", label: "彈力帶訓練", met: 2.5, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "resistance_band_pullapart", label: "彈力帶拉開", met: 2.5, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "resistance_band_row", label: "彈力帶划船", met: 3.0, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "weights", label: "重量訓練（健身房）", met: 5.0, cat: "肌力（啞鈴・彈力帶）" },
+    { k: "bodyweight_calf_raise_single_supported", label: "扶椅單腳提踵", met: 3.0, cat: "肌力（徒手）" },
+    { k: "bodyweight_chair_squat", label: "椅子深蹲", met: 3.5, cat: "肌力（徒手）" },
+    { k: "bodyweight_good_morning", label: "徒手早安式", met: 3.0, cat: "肌力（徒手）" },
+    { k: "bodyweight_half_squat", label: "半蹲/椅子深蹲", met: 3.8, cat: "肌力（徒手）" },
+    { k: "bodyweight_hip_hinge", label: "徒手髖鉸鏈", met: 3.0, cat: "肌力（徒手）" },
+    { k: "bodyweight_lunge", label: "弓箭步", met: 5.0, cat: "肌力（徒手）" },
+    { k: "bodyweight_single_leg_balance", label: "單腳平衡扶椅", met: 2.0, cat: "肌力（徒手）" },
+    { k: "bodyweight_slow_march_standing", label: "站姿慢抬膝", met: 2.5, cat: "肌力（徒手）" },
+    { k: "bodyweight_squat", label: "徒手深蹲", met: 5.0, cat: "肌力（徒手）" },
+    { k: "bodyweight_step_back_lunge", label: "後撤弓箭步", met: 4.5, cat: "肌力（徒手）" },
+    { k: "bodyweight_wall_sit", label: "靠牆靜蹲", met: 3.5, cat: "肌力（徒手）" },
+    { k: "bodyweight_wall_squat_hold", label: "靠牆半蹲停留", met: 3.3, cat: "肌力（徒手）" },
+    { k: "incline_pushup", label: "斜板/桌邊伏地挺身", met: 3.5, cat: "肌力（徒手）" },
+    { k: "pushup_knee", label: "跪姿伏地挺身", met: 3.8, cat: "肌力（徒手）" },
+    { k: "pushup_standard", label: "標準伏地挺身", met: 5.0, cat: "肌力（徒手）" },
+    { k: "standing_calf_raise", label: "站姿提踵", met: 3.0, cat: "肌力（徒手）" },
+    { k: "triceps_dip_chair", label: "椅子三頭肌撐體", met: 3.5, cat: "肌力（徒手）" },
+    { k: "wall_pushup", label: "牆壁伏地挺身", met: 3.0, cat: "肌力（徒手）" },
+    { k: "core_bicycle_crunch", label: "腳踏車捲腹", met: 4.0, cat: "核心" },
+    { k: "core_bird_dog", label: "鳥狗式核心", met: 2.8, cat: "核心" },
+    { k: "core_breathing", label: "核心呼吸/腹式呼吸", met: 1.5, cat: "核心" },
+    { k: "core_cat_cow", label: "貓牛式活動度", met: 2.0, cat: "核心" },
+    { k: "core_crunch", label: "捲腹", met: 3.0, cat: "核心" },
+    { k: "core_dead_bug", label: "死蟲式核心", met: 2.8, cat: "核心" },
+    { k: "core_farmer_carry_static", label: "原地農夫持重", met: 3.0, cat: "核心" },
+    { k: "core_glute_bridge", label: "臀橋", met: 3.0, cat: "核心" },
+    { k: "core_hollow_hold_light", label: "Hollow Hold（輕量核心）", met: 3.0, cat: "核心" },
+    { k: "core_leg_raise", label: "仰臥抬腿", met: 3.5, cat: "核心" },
+    { k: "core_mountain_climber_slow_safe", label: "慢速登山者（低衝擊）", met: 5.0, cat: "核心" },
+    { k: "core_pelvic_tilt", label: "骨盆後傾/核心啟動", met: 2.0, cat: "核心" },
+    { k: "core_plank", label: "棒式撐體", met: 3.3, cat: "核心" },
+    { k: "core_plank_knee", label: "跪姿棒式", met: 2.8, cat: "核心" },
+    { k: "core_reverse_crunch", label: "反向捲腹", met: 3.5, cat: "核心" },
+    { k: "core_russian_twist_light", label: "俄羅斯轉體輕量", met: 3.5, cat: "核心" },
+    { k: "core_side_plank", label: "側棒式", met: 3.5, cat: "核心" },
+    { k: "core_situp", label: "仰臥起坐", met: 3.8, cat: "核心" },
+    { k: "core_standing_side_bend", label: "站姿側彎", met: 2.5, cat: "核心" },
+    { k: "core_superman", label: "超人式背伸", met: 3.0, cat: "核心" },
+    { k: "core_woodchop_light", label: "輕量伐木式轉體", met: 3.0, cat: "核心" },
+    { k: "foam_rolling", label: "滾筒放鬆", met: 2.3, cat: "伸展・瑜珈" },
+    { k: "mobility_ankle", label: "腳踝活動度", met: 1.8, cat: "伸展・瑜珈" },
+    { k: "mobility_foot_roll", label: "足底滾球放鬆", met: 1.5, cat: "伸展・瑜珈" },
+    { k: "mobility_hip_circles", label: "髖關節繞圈", met: 2.0, cat: "伸展・瑜珈" },
+    { k: "mobility_knee_gentle", label: "膝關節溫和活動", met: 1.8, cat: "伸展・瑜珈" },
+    { k: "mobility_shoulder", label: "肩關節活動度", met: 2.0, cat: "伸展・瑜珈" },
+    { k: "mobility_thoracic_rotation", label: "胸椎旋轉活動度", met: 2.0, cat: "伸展・瑜珈" },
+    { k: "stretch_after_work", label: "工作後全身伸展", met: 2.0, cat: "伸展・瑜珈" },
+    { k: "stretch_back", label: "背部伸展", met: 2.0, cat: "伸展・瑜珈" },
+    { k: "stretch_calf_wall", label: "靠牆小腿伸展", met: 1.8, cat: "伸展・瑜珈" },
+    { k: "stretch_chest_doorway", label: "門框胸肌伸展", met: 1.8, cat: "伸展・瑜珈" },
+    { k: "stretch_hamstring", label: "腿後側伸展", met: 2.0, cat: "伸展・瑜珈" },
+    { k: "stretch_hip", label: "髖部伸展", met: 2.0, cat: "伸展・瑜珈" },
+    { k: "stretch_morning_fullbody", label: "早晨全身伸展", met: 2.0, cat: "伸展・瑜珈" },
+    { k: "stretch_neck_shoulder", label: "頸肩伸展", met: 1.8, cat: "伸展・瑜珈" },
+    { k: "stretch_quad_standing", label: "站姿大腿前側伸展", met: 1.8, cat: "伸展・瑜珈" },
+    { k: "stretch_wrist_forearm", label: "手腕前臂伸展", met: 1.5, cat: "伸展・瑜珈" },
+    { k: "tai_chi_baduanjin", label: "太極/八段錦", met: 3.0, cat: "伸展・瑜珈" },
+    { k: "yoga", label: "瑜珈／伸展", met: 2.5, cat: "伸展・瑜珈" , old: 1 },
+    { k: "yoga_light", label: "輕瑜伽/活動度訓練", met: 2.3, cat: "伸展・瑜珈" },
+    { k: "ankle_pumps", label: "腳踝幫浦/腳尖腳跟", met: 1.3, cat: "復健・坐姿" },
+    { k: "chair_leg_extension", label: "坐姿伸膝復健", met: 1.8, cat: "復健・坐姿" },
+    { k: "rehab_ankle_alphabet", label: "腳踝寫字母", met: 1.3, cat: "復健・坐姿" },
+    { k: "rehab_balance_supported", label: "扶椅平衡站立", met: 2.0, cat: "復健・坐姿" },
+    { k: "rehab_breathing_relax", label: "呼吸放鬆訓練", met: 1.2, cat: "復健・坐姿" },
+    { k: "rehab_calf_towel_stretch", label: "毛巾小腿伸展", met: 1.5, cat: "復健・坐姿" },
+    { k: "rehab_chair_sit_to_stand", label: "椅子坐站", met: 3.0, cat: "復健・坐姿" },
+    { k: "rehab_clamshell", label: "蚌殼式", met: 2.0, cat: "復健・坐姿" },
+    { k: "rehab_glute_squeeze", label: "臀部夾緊等長", met: 1.3, cat: "復健・坐姿" },
+    { k: "rehab_heel_slide", label: "仰臥腳跟滑動", met: 1.5, cat: "復健・坐姿" },
+    { k: "rehab_mini_step_supported", label: "扶椅小踏步", met: 2.3, cat: "復健・坐姿" },
+    { k: "rehab_pt", label: "物理治療/復健動作", met: 2.0, cat: "復健・坐姿" },
+    { k: "rehab_quad_set", label: "股四頭肌等長收縮", met: 1.3, cat: "復健・坐姿" },
+    { k: "rehab_seated_arm_circle", label: "坐姿手臂繞圈", met: 1.8, cat: "復健・坐姿" },
+    { k: "rehab_seated_core_brace", label: "坐姿核心收縮", met: 1.5, cat: "復健・坐姿" },
+    { k: "rehab_seated_knee_raise_slow", label: "坐姿慢抬膝", met: 1.8, cat: "復健・坐姿" },
+    { k: "rehab_seated_shoulder_blade", label: "坐姿夾背", met: 1.5, cat: "復健・坐姿" },
+    { k: "rehab_side_leg_raise", label: "側躺抬腿", met: 2.0, cat: "復健・坐姿" },
+    { k: "rehab_straight_leg_raise", label: "直腿抬高", met: 2.0, cat: "復健・坐姿" },
+    { k: "rehab_toe_curl_towel", label: "毛巾抓趾", met: 1.3, cat: "復健・坐姿" },
+    { k: "rehab_toe_spread", label: "腳趾張開訓練", met: 1.2, cat: "復健・坐姿" },
+    { k: "rehab_wall_pushup_slow", label: "牆壁伏地挺身慢速", met: 2.5, cat: "復健・坐姿" },
+    { k: "rehab_weight_shift_supported", label: "扶椅重心轉移", met: 2.0, cat: "復健・坐姿" },
+    { k: "seated_boxing", label: "坐著打拳", met: 2.8, cat: "復健・坐姿" },
+    { k: "seated_calf_raise", label: "坐姿提踵", met: 1.6, cat: "復健・坐姿" },
+    { k: "seated_march", label: "坐姿抬腿/原地抬膝", met: 2.0, cat: "復健・坐姿" },
+    { k: "seated_waist_twist", label: "坐著左右扭腰", met: 2.0, cat: "復健・坐姿" },
+    { k: "meal_chair_march_10min", label: "飯後坐姿抬膝10分鐘", met: 2.0, cat: "飯後活動" },
+    { k: "meal_dumbbell_light_5min", label: "飯後輕啞鈴5分鐘", met: 3.0, cat: "飯後活動" },
+    { k: "meal_seated_boxing_10min", label: "飯後坐姿打拳10分鐘", met: 2.8, cat: "飯後活動" },
+    { k: "meal_seated_boxing_5min", label: "飯後坐姿打拳5分鐘", met: 2.8, cat: "飯後活動" },
+    { k: "meal_stairs_one_floor_slow", label: "飯後慢走樓梯1層", met: 4.0, cat: "飯後活動" },
+    { k: "meal_step_in_place_10min", label: "飯後原地踏步10分鐘", met: 2.5, cat: "飯後活動" },
+    { k: "meal_step_in_place_5min", label: "飯後原地踏步5分鐘", met: 2.5, cat: "飯後活動" },
+    { k: "meal_walk_10min", label: "飯後慢走10分鐘", met: 2.5, cat: "飯後活動" },
+    { k: "meal_walk_15min", label: "飯後慢走15分鐘", met: 2.5, cat: "飯後活動" },
+    { k: "meal_walk_5min", label: "飯後慢走5分鐘", met: 2.5, cat: "飯後活動" },
+    { k: "childcare_play", label: "陪小孩活動", met: 3.0, cat: "家務・生活" },
+    { k: "cooking_standing", label: "做飯備餐", met: 2.0, cat: "家務・生活" },
+    { k: "dishwashing", label: "洗碗整理廚房", met: 1.8, cat: "家務・生活" },
+    { k: "house_bathroom_clean", label: "浴室清潔", met: 3.8, cat: "家務・生活" },
+    { k: "house_bed_make", label: "整理床鋪", met: 3.0, cat: "家務・生活" },
+    { k: "house_car_wash", label: "洗車", met: 3.5, cat: "家務・生活" },
+    { k: "house_carry_child", label: "抱小孩走動", met: 3.5, cat: "家務・生活" },
+    { k: "house_child_play_active", label: "陪小孩較動態玩耍", met: 4.0, cat: "家務・生活" },
+    { k: "house_cook_heavy", label: "大量備餐/切菜煮飯", met: 2.5, cat: "家務・生活" },
+    { k: "house_declutter_room", label: "整理房間/收納", met: 3.0, cat: "家務・生活" },
+    { k: "house_floor_scrub", label: "刷地板", met: 4.0, cat: "家務・生活" },
+    { k: "house_garbage_takeout", label: "倒垃圾", met: 3.0, cat: "家務・生活" },
+    { k: "house_garden_watering", label: "澆花整理庭院", met: 2.8, cat: "家務・生活" },
+    { k: "house_laundry_carry", label: "搬洗衣籃", met: 3.0, cat: "家務・生活" },
+    { k: "house_mop_floor", label: "拖地", met: 3.5, cat: "家務・生活" },
+    { k: "house_moving_boxes", label: "搬箱子/整理倉庫", met: 5.0, cat: "家務・生活" },
+    { k: "house_stairs_carry_light", label: "提物上下樓輕量", met: 4.5, cat: "家務・生活" },
+    { k: "house_vacuum", label: "吸塵", met: 3.3, cat: "家務・生活" },
+    { k: "house_window_clean", label: "擦窗戶", met: 3.2, cat: "家務・生活" },
+    { k: "household_clean_heavy", label: "掃地拖地/大掃除", met: 3.5, cat: "家務・生活" },
+    { k: "household_clean_light", label: "簡單打掃/擦桌", met: 2.3, cat: "家務・生活" },
+    { k: "housework", label: "輕家務", met: 2.8, cat: "家務・生活" },
+    { k: "laundry_hang", label: "洗衣/曬衣/收衣", met: 2.0, cat: "家務・生活" },
+    { k: "shopping_carry", label: "採買提物", met: 3.0, cat: "家務・生活" },
+    { k: "yardwork_light", label: "園藝/掃地整理", met: 3.3, cat: "家務・生活" },
+    { k: "farm_ai_work", label: "配種/人工授精作業", met: 2.8, cat: "豬場・農務" },
+    { k: "farm_bedding_move", label: "搬墊料/器具", met: 5.0, cat: "豬場・農務" },
+    { k: "farm_boar_house_patrol", label: "公豬舍巡視", met: 2.8, cat: "豬場・農務" },
+    { k: "farm_clean_farrowing_crate", label: "產床清理", met: 4.0, cat: "豬場・農務" },
+    { k: "farm_clean_feeder", label: "清飼槽", met: 3.5, cat: "豬場・農務" },
+    { k: "farm_clean_waterline", label: "清水線/飲水器", met: 3.5, cat: "豬場・農務" },
+    { k: "farm_cleaning_light", label: "欄舍簡易整理", met: 3.5, cat: "豬場・農務" },
+    { k: "farm_disinfect_footbath", label: "消毒池/踏槽整理", met: 3.3, cat: "豬場・農務" },
+    { k: "farm_disinfect_sprayer", label: "背負式噴霧消毒", met: 4.5, cat: "豬場・農務" },
+    { k: "farm_farrowing_assist", label: "分娩協助/接生作業", met: 3.5, cat: "豬場・農務" },
+    { k: "farm_farrowing_patrol", label: "產房巡視", met: 2.8, cat: "豬場・農務" },
+    { k: "farm_feed_bag_20kg", label: "搬20公斤飼料袋", met: 5.5, cat: "豬場・農務" },
+    { k: "farm_feed_carry", label: "搬飼料/搬料", met: 5.5, cat: "豬場・農務" },
+    { k: "farm_feed_cart_push_heavy", label: "重推車搬運", met: 5.5, cat: "豬場・農務" },
+    { k: "farm_feed_mixing", label: "配料/拌料", met: 4.0, cat: "豬場・農務" },
+    { k: "farm_feed_scoop", label: "鏟料/補料", met: 4.5, cat: "豬場・農務" },
+    { k: "farm_feeding", label: "餵料/巡欄輕工作", met: 3.5, cat: "豬場・農務" },
+    { k: "farm_finisher_patrol", label: "肉豬舍巡視", met: 3.0, cat: "豬場・農務" },
+    { k: "farm_inventory_walk", label: "倉庫盤點走動", met: 2.8, cat: "豬場・農務" },
+    { k: "farm_light", label: "農場輕工作", met: 3.0, cat: "豬場・農務" },
+    { k: "farm_lime_sprinkle", label: "撒石灰/乾燥粉", met: 4.5, cat: "豬場・農務" },
+    { k: "farm_loading_pigs", label: "出豬趕豬裝車", met: 6.5, cat: "豬場・農務" },
+    { k: "farm_move_sows_heavy", label: "母豬轉欄較費力", met: 6.0, cat: "豬場・農務" },
+    { k: "farm_move_sows_light", label: "母豬轉欄輕量", met: 4.5, cat: "豬場・農務" },
+    { k: "farm_nursery_patrol", label: "保育舍巡視", met: 2.8, cat: "豬場・農務" },
+    { k: "farm_office_recording", label: "牧場資料登記", met: 1.5, cat: "豬場・農務" },
+    { k: "farm_patrol", label: "豬場巡場", met: 2.8, cat: "豬場・農務" },
+    { k: "farm_pig_move_heavy", label: "趕豬較費力", met: 6.0, cat: "豬場・農務" },
+    { k: "farm_pig_move_light", label: "趕豬輕量", met: 4.5, cat: "豬場・農務" },
+    { k: "farm_piglet_care", label: "仔豬照護/補乳觀察", met: 3.3, cat: "豬場・農務" },
+    { k: "farm_pressure_wash", label: "高壓清洗欄舍", met: 5.0, cat: "豬場・農務" },
+    { k: "farm_pushcart", label: "推車/搬運", met: 4.5, cat: "豬場・農務" },
+    { k: "farm_repair_equipment", label: "設備維修/水電檢查", met: 3.8, cat: "豬場・農務" },
+    { k: "farm_repair_water_electric", label: "水電設備維修", met: 3.8, cat: "豬場・農務" },
+    { k: "farm_sorting_pigs", label: "趕豬/分欄操作", met: 5.0, cat: "豬場・農務" },
+    { k: "farm_sow_heat_check", label: "母豬查情巡欄", met: 3.0, cat: "豬場・農務" },
+    { k: "farm_spray_empty_barn", label: "空舍噴霧消毒", met: 4.5, cat: "豬場・農務" },
+    { k: "farm_ultrasound_check", label: "測孕操作", met: 2.5, cat: "豬場・農務" },
+    { k: "farm_wash_boots_tools", label: "清洗雨鞋工具", met: 2.8, cat: "豬場・農務" },
+    { k: "farm_wash_disinfect", label: "清洗消毒/沖洗欄舍", met: 4.5, cat: "豬場・農務" },
+    { k: "work_carry_bucket", label: "提水桶/工具桶", met: 4.5, cat: "工作・勞動" },
+    { k: "work_drive_long", label: "長時間開車", met: 1.5, cat: "工作・勞動" },
+    { k: "work_heavy_labor", label: "重度勞動/搬重物", met: 6.0, cat: "工作・勞動" },
+    { k: "work_ladder_light", label: "爬梯輕作業", met: 4.0, cat: "工作・勞動" },
+    { k: "work_lifting_light", label: "工作搬輕物", met: 3.5, cat: "工作・勞動" },
+    { k: "work_lifting_moderate", label: "工作搬中等重量", met: 5.0, cat: "工作・勞動" },
+    { k: "work_light_labor", label: "輕度勞動", met: 3.0, cat: "工作・勞動" },
+    { k: "work_load_unload_heavy", label: "上下貨較重", met: 6.0, cat: "工作・勞動" },
+    { k: "work_load_unload_light", label: "上下貨輕量", met: 4.0, cat: "工作・勞動" },
+    { k: "work_meeting_stand", label: "站立開會/現場指揮", met: 1.8, cat: "工作・勞動" },
+    { k: "work_moderate_labor", label: "中度勞動", met: 4.0, cat: "工作・勞動" },
+    { k: "work_office_sit", label: "坐辦公/文書", met: 1.3, cat: "工作・勞動" },
+    { k: "work_power_wash_general", label: "一般高壓清洗", met: 4.5, cat: "工作・勞動" },
+    { k: "work_squat_repair", label: "蹲姿維修", met: 3.8, cat: "工作・勞動" },
+    { k: "work_standing", label: "站立工作", met: 1.8, cat: "工作・勞動" },
+    { k: "work_sweeping_area", label: "大範圍掃地整理", met: 3.5, cat: "工作・勞動" },
+    { k: "work_tool_repair", label: "工具維修/蹲站作業", met: 3.8, cat: "工作・勞動" },
+    { k: "work_walk_inspect", label: "現場巡檢走動", met: 2.8, cat: "工作・勞動" },
+    { k: "work_walking", label: "工作走動/巡視", met: 2.8, cat: "工作・勞動" },
+    { k: "badminton", label: "羽球", met: 5.5, cat: "其他・球類" },
+    { k: "stretch", label: "伸展/復健", met: 2.0, cat: "其他・球類" },
   ];
 
   var state = {
@@ -96,6 +329,8 @@
     favs: { foods: [], dishes: [] },   // 我的最愛（釘在搜尋首頁）
     profile: Object.assign({}, DEFAULT_PROFILE), activity: {},
     stats: { period: "week", offset: 0 },
+    exQ: "", exCat: "全部",     // 運動頁：搜尋字串與分類
+    labs: {},                   // 檢驗數值（只做記錄與趨勢）
     day: null,                  // 今日頁正在看的日期（null＝今天，可用來補記過去幾天）
     dataError: null
   };
@@ -350,6 +585,46 @@
   function saveProfile() {
     try { localStorage.setItem(PROFILE_KEY, JSON.stringify(state.profile)); } catch (err) {}
   }
+  function loadLabs() {
+    try {
+      var v = JSON.parse(localStorage.getItem(LAB_KEY) || "{}");
+      state.labs = (v && typeof v === "object" && !Array.isArray(v)) ? v : {};
+    } catch (err) { state.labs = {}; }
+  }
+  function saveLabs() {
+    try { localStorage.setItem(LAB_KEY, JSON.stringify(state.labs)); } catch (err) {}
+  }
+  function labKeys() {
+    return Object.keys(state.labs).filter(function (k) {
+      var v = state.labs[k] || {};
+      return LAB_FIELDS.some(function (f) { return Number(v[f.k]) > 0; });
+    }).sort();
+  }
+  // 檢驗前 30 天的飲食／體重／運動摘要（只列事實，不談因果）
+  function labWindow(dk) {
+    var start = shiftKey(dk, -29);
+    var perDay = {}, sum = { kcal: 0, p: 0, f: 0, c: 0, s: 0 }, n = 0;
+    state.entries.forEach(function (e) {
+      if (e.date < start || e.date > dk) return;
+      if (!perDay[e.date]) { perDay[e.date] = 1; n++; }
+      sum.kcal += Number(e.kcal) || 0; sum.p += Number(e.p) || 0;
+      sum.f += Number(e.f) || 0; sum.c += Number(e.c) || 0; sum.s += Number(e.s) || 0;
+    });
+    var wks = Object.keys(state.weight).filter(function (k) { return k >= start && k <= dk; }).sort();
+    var wFrom = wks.length ? Number(state.weight[wks[0]]) : null;
+    var wTo = wks.length ? Number(state.weight[wks[wks.length - 1]]) : null;
+    var actMin = 0;
+    Object.keys(state.activity).forEach(function (k) {
+      if (k < start || k > dk) return;
+      (state.activity[k] || []).forEach(function (a) { actMin += Number(a.min) || 0; });
+    });
+    return {
+      start: start, end: dk, n: n,
+      kcal: n ? sum.kcal / n : null, p: n ? sum.p / n : null,
+      c: n ? sum.c / n : null, s: n ? sum.s / n : null,
+      wFrom: wFrom, wTo: wTo, wN: wks.length, actMin: actMin
+    };
+  }
   function saveActivity() {
     try { localStorage.setItem(ACT_KEY, JSON.stringify(state.activity)); } catch (err) {}
   }
@@ -376,6 +651,342 @@
     if (!state.activity[key].length) delete state.activity[key];
     saveActivity();
   }
+
+  // ---------------------------------------------------------------- 運動情境（目標／時間／腳況）
+  var EX_CATS = ["全部"];
+  METS.forEach(function (m) { if (EX_CATS.indexOf(m.cat) < 0) EX_CATS.push(m.cat); });
+
+  var EX_GOALS = [
+    { k: "glucose_weight_recovery", icon: "🎯", label: "控糖＋減脂＋恢復", note: "血糖、體重與腳部恢復一起顧" },
+    { k: "glucose", icon: "🍚", label: "飯後控糖優先", note: "飯後 10–15 分鐘溫和活動" },
+    { k: "weight_loss", icon: "🔥", label: "減脂降體重", note: "低衝擊有氧＋肌力保肌" },
+    { k: "recovery", icon: "🦶", label: "術後／腳痛恢復", note: "坐姿、等長收縮為主" },
+    { k: "strength", icon: "💪", label: "保肌力", note: "啞鈴、彈力帶、核心" },
+    { k: "farm_work", icon: "🐷", label: "豬場工作日", note: "巡場、清洗、搬料也算消耗" },
+    { k: "busy", icon: "⏱️", label: "忙碌短時間", note: "5–12 分鐘也能完成" }
+  ];
+  var EX_TIMES = [
+    { k: "quick", label: "短版", f: 0.6 },
+    { k: "standard", label: "標準", f: 1 },
+    { k: "full", label: "加強", f: 1.7 },
+    { k: "split", label: "分散三餐後", f: 1 }
+  ];
+  var EX_FEETS = [
+    { k: "auto", label: "依腳況自動" },
+    { k: "safe", label: "保守坐姿" },
+    { k: "normal", label: "可站立低衝擊" }
+  ];
+  // 每組＝今天可以直接照做的一整套；safe 是腳痛／術後期的替代版本
+  var EX_PACKS = {
+    glucose_weight_recovery: [
+      { t: "飯後走＋輕啞鈴", n: "飯後先走 10 分鐘，再做輕啞鈴；降飯後血糖最有感的一組",
+        items: [["meal_walk_10min", 10], ["dumbbell_light", 10], ["stretch_after_work", 5]],
+        safe: [["meal_seated_boxing_10min", 10], ["dumbbell_seated_curl", 8], ["rehab_seated_core_brace", 5]] },
+      { t: "快走＋核心", n: "一口氣 20 分鐘快走，收操做核心與背部伸展",
+        items: [["walk_brisk", 20], ["core_dead_bug", 6], ["stretch_back", 4]],
+        safe: [["rehab_chair_sit_to_stand", 8], ["rehab_seated_core_brace", 5], ["stretch_hamstring", 4]] }
+    ],
+    glucose: [
+      { t: "三餐後慢走 10 分鐘", n: "早午晚各走一次，一次 10 分鐘（三筆會分別記錄）",
+        items: [["meal_walk_10min", 10], ["meal_walk_10min", 10], ["meal_walk_10min", 10]],
+        safe: [["meal_chair_march_10min", 10], ["meal_chair_march_10min", 10], ["meal_chair_march_10min", 10]] },
+      { t: "飯後坐姿操", n: "吃完坐著也能做：打拳＋抬膝＋呼吸放鬆",
+        items: [["meal_seated_boxing_10min", 10], ["meal_chair_march_10min", 10], ["rehab_breathing_relax", 3]],
+        safe: [["meal_seated_boxing_10min", 10], ["meal_seated_boxing_5min", 5], ["rehab_breathing_relax", 3]] }
+    ],
+    weight_loss: [
+      { t: "快走 25 分＋徒手肌力", n: "有氧先做，接椅子深蹲與棒式，留住肌肉",
+        items: [["walk_brisk", 25], ["bodyweight_chair_squat", 8], ["core_plank", 4]],
+        safe: [["seated_boxing", 12], ["rehab_chair_sit_to_stand", 6], ["core_bird_dog", 5]] },
+      { t: "健身車＋啞鈴划船", n: "中等強度踩車 20 分，再接背部與頸肩伸展",
+        items: [["stationary_bike_moderate", 20], ["dumbbell_row", 10], ["stretch_neck_shoulder", 4]],
+        safe: [["seated_march", 12], ["dumbbell_seated_curl", 8], ["stretch_neck_shoulder", 4]] }
+    ],
+    recovery: [
+      { t: "腳踝循環", n: "等長收縮為主，不痛為原則；腫起來就休息",
+        items: [["ankle_pumps", 8], ["rehab_straight_leg_raise", 8], ["rehab_glute_squeeze", 6]],
+        safe: [["ankle_pumps", 8], ["rehab_straight_leg_raise", 8], ["rehab_glute_squeeze", 6]] },
+      { t: "坐姿上肢＋椅子坐站", n: "上肢活動＋扶椅坐站，維持日常功能",
+        items: [["rehab_seated_arm_circle", 8], ["rehab_chair_sit_to_stand", 6], ["stretch_calf_wall", 5]],
+        safe: [["rehab_seated_arm_circle", 8], ["rehab_chair_sit_to_stand", 6], ["stretch_calf_wall", 5]] }
+    ],
+    strength: [
+      { t: "啞鈴三動作", n: "彎舉＋肩推＋划船，各 8–10 分鐘，中間可休息",
+        items: [["dumbbell_biceps_curl", 10], ["dumbbell_shoulder_press", 8], ["dumbbell_row", 10], ["core_bird_dog", 6]],
+        safe: [["dumbbell_seated_curl", 10], ["dumbbell_seated_press", 8], ["band_pallof_press", 6], ["core_bird_dog", 6]] },
+      { t: "徒手三動作", n: "深蹲、跪姿伏地挺身、臀橋，一組在家就能做",
+        items: [["bodyweight_squat", 12], ["pushup_knee", 8], ["core_glute_bridge", 8]],
+        safe: [["rehab_chair_sit_to_stand", 10], ["wall_pushup", 8], ["core_glute_bridge", 8]] }
+    ],
+    farm_work: [
+      { t: "巡場＋清洗＋搬料", n: "把工作直接記成運動：巡場、洗雨鞋、搬飼料",
+        items: [["farm_patrol", 20], ["farm_wash_boots_tools", 15], ["farm_feed_carry", 10]],
+        safe: [["farm_office_recording", 15], ["farm_farrowing_patrol", 15], ["stretch_after_work", 5]] },
+      { t: "趕豬＋推車＋伸展", n: "較費力的一天，收工補伸展",
+        items: [["farm_sorting_pigs", 15], ["farm_pushcart", 15], ["stretch_after_work", 5]],
+        safe: [["farm_inventory_walk", 15], ["farm_feed_scoop", 10], ["stretch_after_work", 5]] }
+    ],
+    busy: [
+      { t: "5 分鐘三件組", n: "真的沒時間就做這組，有記錄比沒記錄好",
+        items: [["meal_walk_5min", 5], ["meal_seated_boxing_5min", 5], ["stretch_neck_shoulder", 5]],
+        safe: [["meal_seated_boxing_5min", 5], ["rehab_breathing_relax", 3], ["stretch_neck_shoulder", 5]] },
+      { t: "12 分鐘一組", n: "走路 10 分＋核心＋伸展，一樣算一次",
+        items: [["meal_walk_10min", 10], ["core_bird_dog", 5], ["stretch_back", 3]],
+        safe: [["meal_chair_march_10min", 10], ["core_bird_dog", 5], ["stretch_back", 3]] }
+    ]
+  };
+
+  function exItem(k) {
+    for (var i = 0; i < METS.length; i++) if (METS[i].k === k) return METS[i];
+    return null;
+  }
+  function exLabel(k) { var m = exItem(k); return m ? m.label : "運動"; }
+  function exMet(k) { var m = exItem(k); return m ? m.met : 3; }
+  function exKcalOf(list) {
+    var bw = currentBodyWeight(); if (!bw) return 0;
+    var sum = 0;
+    list.forEach(function (it) { sum += exMet(it[0]) * 3.5 * bw.kg / 200 * it[1]; });
+    return Math.round(sum);
+  }
+  function exWeekStats() {
+    var to = viewDay();
+    var from = keyOf(startOfWeek(new Date(to + "T00:00:00")));
+    var min = 0, kcal = 0, activeDays = 0;
+    Object.keys(state.activity).forEach(function (k) {
+      if (k < from || k > to) return;
+      var items = state.activity[k] || [], dm = 0;
+      items.forEach(function (a) { dm += Number(a.min) || 0; kcal += Number(a.kcal) || 0; });
+      min += dm;
+      if (dm > 0) activeDays++;
+    });
+    return { min: min, kcal: kcal, days: activeDays, from: from, to: to };
+  }
+  function exWeekBar() {
+    var w = exWeekStats();
+    var pct = Math.min(100, w.min / 150 * 100);
+    return '<div class="ex-week">' +
+      '<div class="ex-week-top"><span>本週運動</span><b>' + fmt(w.min) + ' / 150 分鐘</b></div>' +
+      '<div class="ex-bar"><span style="width:' + Math.max(w.min ? 2 : 0, pct).toFixed(0) + '%"></span></div>' +
+      '<p class="small">' + (w.min >= 150
+        ? "已達每週 150 分鐘的建議量，維持就好。"
+        : "還差 " + fmt(150 - w.min) + " 分鐘（約 " + Math.ceil((150 - w.min) / 10) + " 天各 10 分鐘）") +
+        " · 本週消耗 " + fmt(w.kcal) + " kcal</p>" +
+    "</div>";
+  }
+  function exPacks() {
+    var p = state.profile;
+    var safe = p.exFoot === "safe" || (p.exFoot === "auto" && p.exGoal === "recovery");
+    var t = EX_TIMES.filter(function (x) { return x.k === p.exTime; })[0] || EX_TIMES[1];
+    var defs = EX_PACKS[p.exGoal] || EX_PACKS.glucose_weight_recovery;
+    return defs.map(function (d) {
+      var raw = (safe && d.safe) ? d.safe : d.items;
+      var items = raw.map(function (it) { return [it[0], Math.max(3, Math.round(it[1] * t.f))]; });
+      var min = items.reduce(function (a, b) { return a + b[1]; }, 0);
+      var note = d.n + (t.k === "split" ? "（分散到三餐後各做一次）" : "");
+      return { t: d.t, n: note, items: items, min: min, kcal: exKcalOf(items) };
+    });
+  }
+  function exModeRow(id, label, opts, cur) {
+    return '<div class="ex-mode"><span>' + label + "</span><div class=\"chips wrap\" id=\"" + id + "\">" +
+      opts.map(function (o) {
+        return '<button class="chip" data-ex-mode="' + id + '" data-ex-val="' + o.k + '" aria-pressed="' +
+          (o.k === cur ? "true" : "false") + '">' + (o.icon ? o.icon + " " : "") + o.label + "</button>";
+      }).join("") + "</div></div>";
+  }
+  function exPlansHtml() {
+    var packs = exPacks();
+    var hasW = !!currentBodyWeight();
+    return '<p class="card-sub" style="margin:2px 0 8px">今天建議：點「加入今天」整組記進去，之後還能單筆刪</p>' +
+      '<div class="ex-cards">' + packs.map(function (pk, i) {
+        return '<article class="ex-card">' +
+          '<div class="ex-card-top"><b>' + esc(pk.t) + '</b>' +
+            '<span class="ex-tag">' + fmt(pk.min) + " 分 · " + (hasW ? fmt(pk.kcal) + " kcal" : "先填體重") + "</span></div>" +
+          '<p>' + esc(pk.n) + "</p>" +
+          '<div class="ex-pills">' + pk.items.map(function (it) {
+            var nm = exLabel(it[0]);
+            return "<em>" + esc(nm) + (/分鐘$/.test(nm) ? "" : " " + it[1] + " 分") + "</em>";
+          }).join("") + "</div>" +
+          '<button class="mini-btn" data-ex-pack="' + i + '">加入今天</button>' +
+        "</article>";
+      }).join("") + "</div>";
+  }
+  function exListHtml() {
+    var q = (state.exQ || "").trim().toLowerCase();
+    var list = METS.filter(function (m) {
+      if (m.old) return false;            // 舊版 8 個 key 只在歷史紀錄裡顯示，不重複列在清單
+      if (state.exCat !== "全部" && m.cat !== state.exCat) return false;
+      if (!q) return true;
+      return (m.label + " " + m.cat).toLowerCase().indexOf(q) > -1;
+    });
+    if (!list.length) return '<p class="ex-empty">找不到這個運動，換個關鍵字（例如「快走」「坐姿」「豬場」「腳踝」）。</p>';
+    var out = '<p class="ex-count">' + list.length + " 項" +
+      (state.exCat !== "全部" ? "・" + esc(state.exCat) : "") +
+      (list.length > 60 ? "（顯示前 60 項，用搜尋縮小）" : "") + "</p>";
+    out += list.slice(0, 60).map(function (m) {
+      return '<div class="ex-row">' +
+        '<span class="ex-name">' + esc(m.label) + "<small>" + esc(m.cat) + " · MET " + m.met + "</small></span>" +
+        '<input class="ex-min" type="number" inputmode="numeric" min="1" max="600" placeholder="10" data-ex-min="' + m.k + '">' +
+        '<button class="mini-btn" data-ex-add="' + m.k + '">＋</button>' +
+      "</div>";
+    }).join("");
+    return out;
+  }
+  // 統計頁：本週運動量／150 分鐘＋分類消耗
+  function exStatsCard(days) {
+    var min = 0, kcal = 0, activeDays = 0, byCat = {}, catName = {};
+    days.forEach(function (d) {
+      var dm = 0;
+      (state.activity[d.key] || []).forEach(function (a) {
+        var m = exItem(a.type), c = m ? m.cat : "其他・球類";
+        var mm = Number(a.min) || 0, kk = Number(a.kcal) || 0;
+        min += mm; kcal += kk; dm += mm;
+        byCat[c] = (byCat[c] || 0) + kk;
+        catName[c] = 1;
+      });
+      if (dm > 0) activeDays++;
+    });
+    var target = Math.max(150, Math.round(days.length / 7 * 150));
+    var pct = Math.min(100, min / target * 100);
+    var top = Object.keys(byCat).map(function (c) { return { c: c, k: byCat[c] }; })
+      .sort(function (a, b) { return b.k - a.k; }).slice(0, 3);
+    return '<div class="card">' +
+      '<p class="card-title">運動</p>' +
+      '<p class="card-sub">運動與飲食分開看，不併進每日目標熱量</p>' +
+      '<div class="ex-week">' +
+        '<div class="ex-week-top"><span>這期總量</span><b>' + fmt(min) + " / " + fmt(target) + " 分鐘</b></div>" +
+        '<div class="ex-bar"><span style="width:' + Math.max(min ? 2 : 0, pct).toFixed(0) + '%"></span></div>' +
+      "</div>" +
+      '<div class="field"><span>運動天數</span><span style="font-weight:600">' + activeDays + " / " + days.length + " 天</span></div>" +
+      '<div class="field"><span>消耗熱量</span><span style="font-weight:600">' + (kcal ? fmt(kcal) + " kcal" : "—") + "</span></div>" +
+      (top.length ? '<div class="field"><span>最多</span><span style="font-weight:600">' +
+        top.map(function (o) { return esc(o.c) + " " + fmt(o.k); }).join(" · ") + "</span></div>" : "") +
+      '<p class="small" style="margin-top:8px">' + (min >= target
+        ? "已達每週 150 分鐘建議量。"
+        : "還差 " + fmt(target - min) + " 分鐘；每週 150 分鐘是控糖與減重的基本量。") + "</p>" +
+    "</div>";
+  }
+
+
+  // ---------------------------------------------------------------- 檢驗數值（只記錄＋趨勢，不做判讀）
+  var LAB_FIELDS = [
+    { k: "fpg", label: "空腹血糖", unit: "mg/dL", dec: 0, lo: 70, hi: 99, male: null, note: "參考 70–99；糖尿病前期 100–125，126 以上要回診確認" },
+    { k: "hba1c", label: "HbA1c", unit: "%", dec: 1, lo: 4.0, hi: 5.6, male: null, note: "參考 4.0–5.6；5.7–6.4 屬前期範圍" },
+    { k: "creat", label: "肌酸酐", unit: "mg/dL", dec: 2, lo: 0.6, hi: 1.3, femaleLo: 0.5, femaleHi: 1.1, note: "參考值依性別與檢驗所而異" },
+    { k: "egfr", label: "eGFR", unit: "mL/min/1.73m²", dec: 0, lo: 60, hi: null, note: "≥60 為常用參考下限；越低越要與醫師討論" },
+    { k: "ua", label: "尿酸", unit: "mg/dL", dec: 1, lo: 3.4, hi: 7.0, femaleLo: 2.4, femaleHi: 6.0, note: "參考值依性別而異" }
+  ];
+  function labRange(f) {
+    var female = state.profile.sex === "female";
+    return { lo: female && f.femaleLo != null ? f.femaleLo : f.lo, hi: female && f.femaleHi != null ? f.femaleHi : f.hi, female: female };
+  }
+  function labState(f, v) {
+    if (v == null) return "none";
+    var r = labRange(f);
+    if (r.lo != null && v < r.lo) return "low";
+    if (r.hi != null && v > r.hi) return "high";
+    return "in";
+  }
+  function labRangeText(f) {
+    var r = labRange(f);
+    if (r.hi == null) return "參考 ≥" + r.lo;
+    return "參考 " + fmt(r.lo, f.dec) + "–" + fmt(r.hi, f.dec);
+  }
+  function labSpark(vals, color) {
+    if (!vals || vals.length < 2) return "";
+    var w = 104, h = 26;
+    var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
+    if (max - min < 1e-6) { min -= 1; max += 1; }
+    var pts = vals.map(function (v, i) {
+      var x = (vals.length === 1 ? 0 : i / (vals.length - 1) * w).toFixed(1);
+      var y = (h - 3 - (v - min) / (max - min) * (h - 6)).toFixed(1);
+      return x + "," + y;
+    });
+    return '<svg class="lab-spark" viewBox="0 0 ' + w + " " + h + '" preserveAspectRatio="none">' +
+      '<polyline points="' + pts.join(" ") + '" fill="none" stroke="' + color +
+      '" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  }
+  function labWindowText(w) {
+    var bits = [];
+    bits.push(w.n ? w.n + " 天有飲食紀錄" : "沒有飲食紀錄");
+    if (w.kcal) bits.push("平均 " + fmt(w.kcal) + " kcal／日");
+    if (w.p) bits.push("蛋白 " + fmt(w.p, 0) + " g · 碳水 " + fmt(w.c, 0) + " g · 糖 " + fmt(w.s, 0) + " g");
+    if (w.wFrom != null && w.wTo != null) {
+      var d = w.wTo - w.wFrom;
+      bits.push("體重 " + fmt(w.wFrom, 1) + " → " + fmt(w.wTo, 1) +
+        (Math.abs(d) < 0.05 ? "（沒變）" : "（" + (d > 0 ? "＋" : "−") + fmt(Math.abs(d), 1) + " kg）"));
+    }
+    if (w.actMin) bits.push("運動 " + fmt(w.actMin) + " 分鐘");
+    return bits.join(" · ");
+  }
+  function labsCard() {
+    var keys = labKeys();
+    var latest = keys.length ? keys[keys.length - 1] : null;
+    var prev = keys.length > 1 ? keys[keys.length - 2] : null;
+    var p = state.profile;
+
+    var form =
+      '<div class="lab-form">' +
+        '<div class="field"><label>日期</label>' +
+          '<input id="lab-date" type="date" max="' + todayKey() + '" value="' + todayKey() + '"></div>' +
+        '<div class="lab-grid">' +
+        LAB_FIELDS.map(function (f) {
+          var cur = (state.labs[todayKey()] || {})[f.k];
+          return '<label class="lab-cell"><span>' + esc(f.label) + '</span>' +
+            '<input id="lab-' + f.k + '" type="number" step="' + (f.dec ? "0.1" : "1") +
+              '" inputmode="decimal" placeholder="' + labRangeText(f).replace("參考 ", "") + '"' +
+              ' value="' + (cur == null ? "" : cur) + '">' +
+            '<small>' + esc(f.unit) + "<br>" + esc(labRangeText(f)) + "</small></label>";
+        }).join("") +
+        "</div>" +
+        '<button class="btn" id="lab-save" style="margin-top:10px">記一筆（留空的項目不記）</button>' +
+      "</div>";
+
+    var latestRows = latest ? LAB_FIELDS.map(function (f) {
+      var v = Number((state.labs[latest] || {})[f.k]) || null;
+      if (v == null) return "";
+      var pv = prev ? Number((state.labs[prev] || {})[f.k]) || null : null;
+      var st = labState(f, v);
+      var delta = pv != null ? v - pv : null;
+      var all = keys.map(function (k) { return Number((state.labs[k] || {})[f.k]) || null; }).filter(function (x) { return x != null; });
+      return '<div class="lab-row">' +
+        '<span class="lab-name">' + esc(f.label) + "</span>" +
+        '<span class="lab-val' + (st === "in" ? "" : " out") + '">' + fmt(v, f.dec) +
+          '<small>' + esc(f.unit) + "</small></span>" +
+        '<span class="lab-delta">' + (delta == null ? "—"
+          : (Math.abs(delta) < 1e-9 ? "＝" : (delta > 0 ? "▲ +" : "▼ −") + fmt(Math.abs(delta), f.dec))) + "</span>" +
+        labSpark(all, st === "in" ? "#0f7b5f" : "#d98324") +
+      "</div>";
+    }).join("") : "";
+
+    var history = keys.slice().reverse().slice(0, 6).map(function (k) {
+      var v = state.labs[k] || {};
+      var vals = LAB_FIELDS.map(function (f) {
+        var x = Number(v[f.k]) || null;
+        return x == null ? "" : esc(f.label) + " " + fmt(x, f.dec);
+      }).filter(Boolean).join(" · ");
+      var w = labWindow(k);
+      return '<details class="lab-hist">' +
+        '<summary><b>' + esc(k.slice(5).replace("-", "/")) + "</b><span>" + vals + "</span>" +
+          '<button class="icon-btn" data-lab-del="' + k + '" aria-label="刪除">✕</button></summary>' +
+        '<p class="small">' + esc(k.slice(5).replace("-", "/")) + " 檢驗前 30 天（" +
+          esc(w.start.slice(5).replace("-", "/")) + "–" + esc(w.end.slice(5).replace("-", "/")) + "）：" +
+          esc(labWindowText(w)) + "</p>" +
+        '<p class="small">只列紀錄事實，不做因果推論；數值怎麼解讀請帶回診給醫師。</p>' +
+      "</details>";
+    }).join("");
+
+    return '<div class="card" id="lab-card">' +
+      '<p class="card-title">檢驗數值</p>' +
+      '<p class="card-sub">只做記錄、趨勢與「檢驗前 30 天吃了什麼」，不做判讀。參考區間為常用值，實際以你的檢驗報告為準。</p>' +
+      form +
+      (keys.length ? '<div class="lab-now"><p class="small" style="margin:12px 0 6px">最新一筆 ' +
+        esc(latest.slice(5).replace("-", "/")) + (prev ? "（▲▼ 對比 " + esc(prev.slice(5).replace("-", "/")) + "）" : "（還沒有上一筆可比）") +
+        "</p>" + latestRows + "</div>" : "") +
+      (keys.length ? '<div class="lab-history">' + history + "</div>" : "") +
+      '<p class="small" style="margin-top:10px">檢驗日期與數值存在這台手機（' + LAB_KEY + "），不會上傳。數值異常請回診，App 不做診斷。</p>" +
+    "</div>";
+  }
+
   function currentBodyWeight() {
     var w = weightOf(todayKey());
     if (w) return { kg: w, from: "今天量的" };
@@ -1472,17 +2083,8 @@
       "</div>" +
       '<div id="body-result"></div>' +
       '<div class="card">' +
-        '<p class="card-title">運動消耗估算</p>' +
-        '<p class="card-sub">依體重與 MET 值估算，實際消耗會因強度、地形、氣溫而不同。</p>' +
-        '<div class="water-add">' +
-          '<select id="act-type" class="select">' +
-            METS.map(function (m) { return '<option value="' + m.k + '">' + esc(m.label) + "</option>"; }).join("") +
-          "</select>" +
-          '<input id="act-min" type="number" inputmode="numeric" min="1" max="600" placeholder="分鐘">' +
-          '<button class="mini-btn" id="act-calc">估算</button>' +
-        "</div>" +
-        '<p class="preview" id="act-preview" hidden><span>預估消耗</span><b id="act-kcal">—</b></p>' +
-        '<button class="btn secondary" id="act-save" style="margin-top:8px" disabled>記到今天的運動</button>' +
+        '<p class="card-title">運動紀錄</p>' +
+        '<p class="card-sub">運動已經移到「今日」頁：238 種運動、情境組合與本週 150 分鐘進度都在那裡，這裡不重複一份。</p>' +
       "</div>" +
       '<p class="small" style="text-align:center">BMI、BMR、TDEE 與營養比例都是公式估算值，不是醫療診斷；有慢性病或懷孕請與醫師／營養師討論。</p>';
 
@@ -1534,30 +2136,46 @@
       b.setAttribute("aria-pressed", String(i < 0));
       renderBodyResult();
     });
-    // 運動估算
-    var lastCalc = null;
-    $("#act-calc").addEventListener("click", function () {
-      var type = $("#act-type").value, min = Number($("#act-min").value);
-      var m = METS.filter(function (x) { return x.k === type; })[0];
-      var bw = currentBodyWeight();
-      if (!(min > 0)) { toast("請輸入分鐘數"); return; }
-      if (!bw) { toast("先填體重或量一次體重"); return; }
-      var kcal = Math.round(m.met * 3.5 * bw.kg / 200 * min);
-      lastCalc = { type: type, min: min };
-      $("#act-preview").hidden = false;
-      $("#act-kcal").textContent = fmt(kcal) + " kcal";
-      $("#act-save").disabled = false;
-    });
-    $("#act-save").addEventListener("click", function () {
-      if (!lastCalc) return;
-      var kcal = addActivity(lastCalc.type, lastCalc.min);
-      if (kcal === null) { toast("資料不足，無法記錄"); return; }
-      toast("已記到今天的運動：" + fmt(kcal) + " kcal");
-      lastCalc = null;
-      $("#act-save").disabled = true;
-      $("#act-preview").hidden = true;
-      $("#act-min").value = "";
-    });
+    // 檢驗數值：委派在容器上，重繪不會掉
+    var bodyBox = $("#body-result");
+    if (bodyBox && !bodyBox._labBound) {
+      bodyBox._labBound = true;
+      bodyBox.addEventListener("click", function (e) {
+        var del = e.target.closest("[data-lab-del]");
+        if (del) {
+          e.preventDefault();
+          var k = del.getAttribute("data-lab-del");
+          if (state.labs[k]) { delete state.labs[k]; saveLabs(); renderBodyResult(); toast("已刪除 " + k.slice(5).replace("-", "/") + " 的檢驗紀錄"); }
+          return;
+        }
+        var save = e.target.closest("#lab-save");
+        if (!save) return;
+        var dk = ($("#lab-date") && $("#lab-date").value) || todayKey();
+        if (dk > todayKey()) { toast("還沒到那天"); return; }
+        var rec = {};
+        var got = 0;
+        LAB_FIELDS.forEach(function (f) {
+          var el = $("#lab-" + f.k);
+          var v = el && el.value !== "" ? Number(el.value) : null;
+          if (v != null && (isNaN(v) || v < 0)) { el.value = ""; return; }
+          if (v != null) { rec[f.k] = v; got++; }
+        });
+        if (!got) { toast("至少填一項數值"); return; }
+        state.labs[dk] = Object.assign({}, state.labs[dk] || {}, rec);   // 同日再記只補有填的欄位
+        saveLabs();
+        renderBodyResult();
+        toast("已記 " + dk.slice(5).replace("-", "/") + " 的檢驗數值（" + got + " 項）");
+      });
+      bodyBox.addEventListener("change", function (e) {
+        if (!e.target || e.target.id !== "lab-date") return;
+        var dk = e.target.value || todayKey();
+        var rec = state.labs[dk] || {};
+        LAB_FIELDS.forEach(function (f) {
+          var el = $("#lab-" + f.k);
+          if (el) el.value = rec[f.k] == null ? "" : rec[f.k];
+        });
+      });
+    }
 
     updateLevelNote();
     renderBodyResult();
@@ -1605,6 +2223,7 @@
       planCard(st) +
       paceCard(st) +
       calCard(st) +
+      labsCard() +
       '<div class="card">' +
         '<p class="card-title">依你的狀況提醒</p>' +
         conditionNotes(st).map(function (t) { return '<p class="small" style="margin:0 0 8px;line-height:1.6">• ' + esc(t) + "</p>"; }).join("") +
@@ -2484,30 +3103,41 @@
             (Math.abs(left) < 0.05 ? "達成了" : "還差 " + fmt(Math.abs(left), 1) + " kg") + "</p>";
         })() +
       "</div>" +
-      // 運動：用體重與 MET 估算消耗
-      '<div class="card">' +
+      // 運動：238 種運動庫＋情境組合（依體重與 MET 估算）
+      '<div class="card" id="ex-card">' +
         '<p class="card-title">運動</p>' +
         '<div class="water-top">' +
           '<div class="water-num">' + fmt(actBurn) + "<span>kcal</span></div>" +
           '<div class="water-side">' + (isToday ? "今天" : "這天") + "消耗<br>" +
-            (actItems.length ? actItems.length + " 筆" : "還沒記錄") + "</div>" +
+            (actItems.length ? actItems.length + " 筆紀錄" : "還沒記錄") + "</div>" +
         "</div>" +
+        exWeekBar() +
         (actItems.length
           ? '<div class="act-list">' + actItems.map(function (a) {
-              var m = METS.filter(function (x) { return x.k === a.type; })[0];
-              return '<div class="act-item"><span>' + esc(m ? m.label : "運動") + " · " + fmt(a.min) + " 分鐘</span>" +
+              return '<div class="act-item"><span>' + esc(exLabel(a.type)) + " · " + fmt(a.min) + " 分鐘</span>" +
                 '<span class="act-kcal">' + fmt(a.kcal) + " kcal</span>" +
                 '<button class="icon-btn" data-act-del="' + a.ts + '" aria-label="刪除">✕</button></div>';
             }).join("") + "</div>"
           : "") +
-        '<div class="water-add">' +
-          '<select id="act-type" class="select">' +
-            METS.map(function (m) { return '<option value="' + m.k + '">' + esc(m.label) + "</option>"; }).join("") +
-          "</select>" +
-          '<input id="act-min" type="number" inputmode="numeric" min="1" max="600" placeholder="分鐘">' +
-          '<button class="mini-btn" id="act-add">記一筆</button>' +
+        '<div class="ex-planblock">' +
+          '<p class="card-title">今天做什麼</p>' +
+          exModeRow("ex-goal", "目標", EX_GOALS, state.profile.exGoal) +
+          exModeRow("ex-time", "時間", EX_TIMES, state.profile.exTime) +
+          exModeRow("ex-foot", "腳況", EX_FEETS, state.profile.exFoot) +
+          '<div id="ex-plans">' + exPlansHtml() + "</div>" +
         "</div>" +
-        '<p class="small" style="margin-top:8px">依體重與 MET 估算，實際消耗因強度而異；BMR／TDEE 在「設定 → 身體資料」。</p>' +
+        '<div class="ex-browse">' +
+          '<p class="card-title">自己挑</p>' +
+          '<div class="ex-search">🔎 <input id="ex-q" type="search" placeholder="搜尋運動：快走、啞鈴、趕豬、腳踝、坐姿" value="' +
+            esc(state.exQ) + '"></div>' +
+          '<div class="chips wrap ex-cats" id="ex-cats">' +
+            EX_CATS.map(function (c) {
+              return '<button class="chip" data-ex-cat="' + esc(c) + '" aria-pressed="' +
+                (c === state.exCat ? "true" : "false") + '">' + esc(c) + "</button>";
+            }).join("") + "</div>" +
+          '<div class="ex-list" id="ex-list">' + exListHtml() + "</div>" +
+        "</div>" +
+        '<p class="small" style="margin-top:8px">依體重與 MET 估算，實際消耗因強度、地形而異；運動不併入每日目標熱量，只在「統計」另列。</p>' +
       "</div>";
     // 日期切換：可以回顧／補記過去幾天（不開放未來）
     if ($("#day-prev")) $("#day-prev").addEventListener("click", function () {
@@ -2562,19 +3192,91 @@
       });
     });
 
-    // 運動：記一筆、刪一筆
-    if ($("#act-add")) {
-      var addAct = function () {
-        var type = $("#act-type").value;
-        var min = Number($("#act-min").value);
-        if (!(min > 0)) { toast("請輸入分鐘數"); return; }
-        if (!currentBodyWeight()) { toast("先量一次體重或到設定填體重"); return; }
-        var kcal = addActivity(type, min, dayKey);
-        render();
-        toast("已記錄運動 " + fmt(kcal) + " kcal");
+    // 運動：情境切換、整組加入、單筆加入（事件用委派，局部重繪不會掉）
+    var exCard = $("#ex-card");
+    if (exCard) {
+      var needWeight = function () {
+        if (currentBodyWeight()) return true;
+        toast("先量一次體重或到設定填體重");
+        return false;
       };
-      $("#act-add").addEventListener("click", addAct);
-      $("#act-min").addEventListener("keydown", function (e) { if (e.key === "Enter") addAct(); });
+      var addOne = function (type, min) {
+        if (!(min > 0)) { toast("請輸入分鐘數"); return false; }
+        if (!needWeight()) return false;
+        var kcal = addActivity(type, min, dayKey);
+        if (kcal === null) { toast("資料不足，無法記錄"); return false; }
+        return kcal;
+      };
+      exCard.addEventListener("click", function (e) {
+        var modeBtn = e.target.closest("[data-ex-mode]");
+        if (modeBtn) {
+          var kind = modeBtn.getAttribute("data-ex-mode");
+          var val = modeBtn.getAttribute("data-ex-val");
+          if (kind === "ex-goal") state.profile.exGoal = val;
+          if (kind === "ex-time") state.profile.exTime = val;
+          if (kind === "ex-foot") state.profile.exFoot = val;
+          saveProfile();
+          Array.prototype.forEach.call(modeBtn.parentNode.querySelectorAll("[data-ex-val]"), function (b) {
+            b.setAttribute("aria-pressed", String(b.getAttribute("data-ex-val") === val));
+          });
+          $("#ex-plans").innerHTML = exPlansHtml();
+          return;
+        }
+        var packBtn = e.target.closest("[data-ex-pack]");
+        if (packBtn) {
+          var packs = exPacks();
+          var pk = packs[Number(packBtn.getAttribute("data-ex-pack"))];
+          if (!pk || !needWeight()) return;
+          var total = 0;
+          pk.items.forEach(function (it) {
+            var k = addActivity(it[0], it[1], dayKey);
+            total += Number(k) || 0;
+          });
+          render();
+          toast("已加入「" + pk.t + "」： " + fmt(pk.min) + " 分鐘 · " + fmt(total) + " kcal");
+          return;
+        }
+        var addBtn = e.target.closest("[data-ex-add]");
+        if (addBtn) {
+          var type = addBtn.getAttribute("data-ex-add");
+          var input = exCard.querySelector('[data-ex-min="' + type + '"]');
+          var min = input && input.value ? Number(input.value) : 10;
+          if (!(min > 0)) { toast("分鐘數要大於 0"); return; }
+          var kcal = addOne(type, min);
+          if (kcal) { render(); toast("已記 " + esc(exLabel(type)) + " " + min + " 分鐘 · " + fmt(kcal) + " kcal"); }
+          return;
+        }
+        var catBtn = e.target.closest("[data-ex-cat]");
+        if (catBtn) {
+          state.exCat = catBtn.getAttribute("data-ex-cat");
+          Array.prototype.forEach.call($("#ex-cats").querySelectorAll("[data-ex-cat]"), function (b) {
+            b.setAttribute("aria-pressed", String(b.getAttribute("data-ex-cat") === state.exCat));
+          });
+          $("#ex-list").innerHTML = exListHtml();
+          return;
+        }
+      });
+      var renderExList = function () { var box = $("#ex-list"); if (box) box.innerHTML = exListHtml(); };
+      var qEl = $("#ex-q");
+      if (qEl) {
+        qEl.addEventListener("input", function () {
+          state.exQ = qEl.value;
+          clearTimeout(qEl._t);
+          qEl._t = setTimeout(function () {
+            renderExList();
+            var next = $("#ex-q");
+            if (next) { next.focus(); try { next.setSelectionRange(next.value.length, next.value.length); } catch (err) {} }
+          }, 150);
+        });
+      }
+      var minEls = exCard.querySelectorAll("[data-ex-min]");
+      Array.prototype.forEach.call(minEls, function (el) {
+        el.addEventListener("keydown", function (ev) {
+          if (ev.key !== "Enter") return;
+          var btn = exCard.querySelector('[data-ex-add="' + el.getAttribute("data-ex-min") + '"]');
+          if (btn) btn.click();
+        });
+      });
     }
     view.querySelectorAll("[data-act-del]").forEach(function (b) {
       b.addEventListener("click", function () {
@@ -2943,6 +3645,7 @@
         row("超過目標 10% 以上", n ? over + " 天" : "—") +
         (best && n ? row("吃最多的一天", best.key.slice(5).replace("-", "/") + "（" + fmt(best.kcal) + " kcal）") : "") +
       "</div>" +
+      exStatsCard(days) +
       (month ? "" : weekBudgetCard()) +
       '<div class="card">' +
         '<p class="card-title">' + (month ? "跟上個月比" : "跟上週比") + "</p>" +
@@ -5320,6 +6023,7 @@
     loadMisses();
     loadFavs();
     loadProfile();
+    loadLabs();
     loadCustom();
     loadMyDishes();
     loadSets();
