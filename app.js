@@ -38,13 +38,17 @@
   var LAB_KEY = "diet.labs.v1";        // 檢驗數值：{ "2026-12-30": {fpg, hba1c, creat, egfr, ua} }
   var MISS_KEY = "diet.misses.v1";     // 查不到的東西：[{name, n, ts}] —— 之後補資料的清單
   var FAV_KEY = "diet.favs.v1";        // 我的最愛：{ foods: [食物 id], dishes: [料理 numId] }
+  var TAG_KEY = "diet.tags.v1";        // 每日狀況標記：{ "2026-12-31": ["聚餐"] }
+  var TAGS = ["聚餐", "喝酒", "出差", "生病", "運動多"];
   var DEFAULT_GOALS = { kcal: 2000, protein: 100, fat: 60, carb: 260, water: 2000 };
 
   var DEFAULT_PROFILE = {
     sex: "male", age: null, height: null, weight: null,
     level: "1.375", goal: "maintain", conditions: [],
     targetWeight: null, targetWeeks: null,  // 目標體重（kg）與希望用幾週達成（留空＝安全速度）
-    exGoal: "glucose_weight_recovery", exTime: "standard", exFoot: "auto"  // 運動情境：目標／時間／腳況
+    nextVisit: null,                        // 下次回診日（YYYY-MM-DD），回診前一週今日頁會提醒
+    exGoal: "glucose_weight_recovery", exTime: "standard", exFoot: "auto",  // 運動情境：目標／時間／腳況
+    startRoute: "search"   // 打開 App 先看哪一頁：search／today／ex
   };
   var LEVELS = [
     { k: "1.2", label: "久坐", note: "幾乎不運動、辦公室工作" },
@@ -327,10 +331,17 @@
     plan: null,                 // 一週菜單（diet.plan.v1），起點是今天
     shop: null,                 // 買菜清單的勾選狀態（diet.shop.v1）
     favs: { foods: [], dishes: [] },   // 我的最愛（釘在搜尋首頁）
+    pick: { on: false, ids: [], meal: null },   // 多選加入（記憶體，不存）
+    eatFit: false,                              // 搜尋頁「吃得下」篩選（記憶體，不存）
+    sort: "rel",                                // 搜尋結果排序：rel 相關／kcal 熱量低→高／prot 蛋白質高→低
+    suggTurn: 0,                                // 「還能吃什麼」換一批的輪替次數
+    mealPreset: null,                           // 從今日頁「＋ 加」指定的餐別（加入後自動清掉）
+    autoPrint: false,                           // 從回診提醒跳到統計頁後自動列印
     profile: Object.assign({}, DEFAULT_PROFILE), activity: {},
     stats: { period: "week", offset: 0 },
     exQ: "", exCat: "全部",     // 運動頁：搜尋字串與分類
     labs: {},                   // 檢驗數值（只做記錄與趨勢）
+    tags: {},                   // 每日狀況標記（聚餐／喝酒／出差…），統計用來分開算
     day: null,                  // 今日頁正在看的日期（null＝今天，可用來補記過去幾天）
     dataError: null
   };
@@ -375,12 +386,42 @@
     var m = MEALS.filter(function (x) { return x.k === k; })[0];
     return m ? m.label : "其他";
   }
+  // 加入後順便講一句「今天還剩多少」——不然要跳回今日頁才知道
+  function restTail(day) {
+    var d = day || todayKey();
+    var g = state.goals.kcal || 0;
+    var t = totalsOf(entriesOf(d));
+    var rest = g - t.kcal;
+    var pre = d === todayKey() ? "今天" : dayLabel(d);
+    return rest >= 0 ? pre + "剩 " + fmt(rest) + " kcal" : pre + "超出 " + fmt(-rest) + " kcal";
+  }
+  // 帶一顆按鈕的 toast（刪掉東西後可以收回來）
+  function toastAction(msg, label, fn) {
+    var el = $("#toast");
+    el.innerHTML = "";
+    var sp = document.createElement("span");
+    sp.textContent = msg;
+    var bt = document.createElement("button");
+    bt.type = "button";
+    bt.className = "toast-btn";
+    bt.textContent = label;
+    bt.addEventListener("click", function () {
+      clearTimeout(toast._t);
+      el.hidden = true;
+      fn();
+    });
+    el.appendChild(sp);
+    el.appendChild(bt);
+    el.hidden = false;
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { el.hidden = true; }, 5200);
+  }
   function toast(msg) {
     var el = $("#toast");
     el.textContent = msg;
     el.hidden = false;
     clearTimeout(toast._t);
-    toast._t = setTimeout(function () { el.hidden = true; }, 1800);
+    toast._t = setTimeout(function () { el.hidden = true; }, 2400);
   }
 
   // ---------------------------------------------------------------- 資料
@@ -394,6 +435,25 @@
       state.goals = Object.assign({}, DEFAULT_GOALS, g || {});
     } catch (err) { state.goals = Object.assign({}, DEFAULT_GOALS); }
   }
+  function loadTags() {
+    try {
+      var t = JSON.parse(localStorage.getItem(TAG_KEY) || "{}");
+      state.tags = (t && typeof t === "object" && !Array.isArray(t)) ? t : {};
+    } catch (err) { state.tags = {}; }
+  }
+  function tagsOf(day) {
+    var a = state.tags[day];
+    return Array.isArray(a) ? a : [];
+  }
+  function hasTag(day, tag) { return tagsOf(day).indexOf(tag) > -1; }
+  function toggleTag(day, tag) {
+    var cur = tagsOf(day).slice();
+    var i = cur.indexOf(tag);
+    if (i > -1) cur.splice(i, 1); else cur.push(tag);
+    if (cur.length) state.tags[day] = cur; else delete state.tags[day];
+    try { localStorage.setItem(TAG_KEY, JSON.stringify(state.tags)); } catch (err) {}
+  }
+
   function saveEntries() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(state.entries)); }
     catch (err) { toast("儲存失敗，可能是瀏覽器空間不足"); }
@@ -530,20 +590,26 @@
     if (f[F.fat] !== null) sub.push("脂肪 " + fmt(f[F.fat], 1) + "g");
     if (f[F.carb] !== null) sub.push("碳水 " + fmt(f[F.carb], 1) + "g");
     var fav = isFav("food", f[F.id]);
-    return '<div class="food" role="button" tabindex="0" data-id="' + f[F.id] + '">' +
+    var picking = state.pick && state.pick.on && !opts.noPick;
+    var picked = picking && state.pick.ids.indexOf(f[F.id]) > -1;
+    return '<div class="food' + (picking ? " pickable" : "") + (picked ? " picked" : "") +
+        '" role="button" tabindex="0" data-id="' + f[F.id] + '">' +
+      (picking ? '<span class="pick-box" aria-hidden="true">' + (picked ? "✓" : "") + "</span>" : "") +
       '<span class="food-main">' +
         '<span class="food-name">' + esc(displayName(f[F.name])) + flagHtml(foodFlags(f)) + "</span>" +
         '<span class="food-sub">' + esc(sub.join(" · ")) + "</span>" +
       "</span>" +
       '<span class="food-kcal">' + fmt(f[F.kcal]) +
         "<small>" + (opts.per100 === false ? "kcal / 份" : "kcal / 100g") + "</small></span>" +
+      (opts.quick ? '<button class="quick-add" data-quick="' + f[F.id] + '" title="用上次的份量直接加入">＋</button>' : "") +
       '<button class="fav" data-fav-kind="food" data-fav-id="' + f[F.id] + '" aria-pressed="' + fav +
         '" title="' + (fav ? "從我的最愛移除" : "加到我的最愛") + '">' + (fav ? "★" : "☆") + "</button>" +
       "</div>";
   }
 
   // 一列料理（可帶星標）
-  function dishRowHtml(d) {
+  function dishRowHtml(d, opts) {
+    opts = opts || {};
     var sub = [d.serving || "1 份"];
     var wn = dishWeightNote(d);
     if (wn) sub.push(wn);
@@ -560,6 +626,7 @@
         '<span class="food-sub">' + esc(sub.join(" · ")) + "</span>" +
       "</span>" +
       '<span class="food-kcal">' + fmt(d.kcal) + "<small>kcal / 份</small></span>" +
+      (opts.quick ? '<button class="quick-add" data-quickd="' + d.numId + '" title="用上次的份量直接加入">＋</button>' : "") +
       '<button class="fav" data-fav-kind="dish" data-fav-id="' + d.numId + '" aria-pressed="' + fav +
         '" title="' + (fav ? "從我的最愛移除" : "加到我的最愛") + '">' + (fav ? "★" : "☆") + "</button>" +
       "</div>";
@@ -582,6 +649,20 @@
       state.activity = (a && typeof a === "object" && !Array.isArray(a)) ? a : {};
     } catch (err) { state.activity = {}; }
   }
+  var VISITACK_KEY = "diet.visitack.v1";
+  function nextVisitDays() {
+    var nv = state.profile.nextVisit;
+    if (!nv) return null;
+    var a = new Date(nv + "T00:00:00").getTime();
+    var b = new Date(todayKey() + "T00:00:00").getTime();
+    var d = Math.round((a - b) / 86400000);
+    return isFinite(d) ? d : null;
+  }
+  function visitMd(nv) {
+    var dt = new Date(nv + "T00:00:00");
+    return (dt.getMonth() + 1) + "/" + dt.getDate() + "（週" + "日一二三四五六"[dt.getDay()] + "）";
+  }
+
   function saveProfile() {
     try { localStorage.setItem(PROFILE_KEY, JSON.stringify(state.profile)); } catch (err) {}
   }
@@ -645,6 +726,17 @@
     state.activity[key].push({ type: type, min: Math.round(min), kcal: kcal, ts: Date.now() });
     saveActivity();
     return kcal;
+  }
+  function updateActivityMin(key, ts, min) {
+    var arr = state.activity[key] || [];
+    var it = arr.filter(function (a) { return a.ts === ts; })[0];
+    var m = it && METS.filter(function (x) { return x.k === it.type; })[0];
+    var bw = currentBodyWeight();
+    if (!it || !m || !bw || !(min > 0)) return null;
+    it.min = Math.round(min);
+    it.kcal = Math.round(m.met * 3.5 * bw.kg / 200 * it.min);
+    saveActivity();
+    return it.kcal;
   }
   function removeActivity(key, ts) {
     state.activity[key] = (state.activity[key] || []).filter(function (a) { return a.ts !== ts; });
@@ -769,7 +861,9 @@
       '<div class="ex-bar"><span style="width:' + Math.max(w.min ? 2 : 0, pct).toFixed(0) + '%"></span></div>' +
       '<p class="small">' + (w.min >= 150
         ? "已達每週 150 分鐘的建議量，維持就好。"
-        : "還差 " + fmt(150 - w.min) + " 分鐘（約 " + Math.ceil((150 - w.min) / 10) + " 天各 10 分鐘）") +
+        : (150 - w.min <= 10
+          ? "只差 " + fmt(150 - w.min) + " 分鐘就達標了"
+          : "還差 " + fmt(150 - w.min) + " 分鐘（約 " + Math.ceil((150 - w.min) / 10) + " 天各 10 分鐘）")) +
         " · 本週消耗 " + fmt(w.kcal) + " kcal</p>" +
     "</div>";
   }
@@ -832,6 +926,87 @@
     return out;
   }
   // 統計頁：本週運動量／150 分鐘＋分類消耗
+  // 這 30 天最常吃：找出「隱形熱量來源」——每天一杯的東西，一個月就是幾千卡
+  function topFoodsCard(inRange, sumKcal) {
+    if (!inRange.length) return "";
+    var by = {};
+    inRange.forEach(function (e) {
+      var k = String(e.name || "");
+      if (!k) return;
+      if (!by[k]) by[k] = { name: k, n: 0, kcal: 0, p: 0 };
+      by[k].n++;
+      by[k].kcal += Number(e.kcal) || 0;
+      by[k].p += Number(e.p) || 0;
+    });
+    var rows = Object.keys(by).map(function (k) { return by[k]; })
+      .sort(function (a, b) { return b.n - a.n || b.kcal - a.kcal; });
+    if (!rows.length) return "";
+    var top = rows.slice(0, 8);
+    var topKcal = top.reduce(function (a, r) { return a + r.kcal; }, 0);
+    var share = sumKcal ? Math.round(topKcal / sumKcal * 100) : 0;
+    var maxN = top[0].n;
+    return '<div class="card">' +
+      '<p class="card-title">最常吃的</p>' +
+      '<p class="card-sub">' + (rows.length <= top.length
+        ? "這段期間記了 " + rows.length + " 樣東西，共 " + fmt(sumKcal) + " kcal"
+        : "前 " + top.length + " 樣就佔了這段期間 " + share + "% 的熱量（" + fmt(topKcal) + " kcal）") + "</p>" +
+      top.map(function (r, i) {
+        return '<div class="tf-row">' +
+          '<span class="tf-rank">' + (i + 1) + "</span>" +
+          '<span class="tf-main"><span class="tf-name">' + esc(r.name) + "</span>" +
+            '<span class="tf-bar"><i style="width:' + Math.round(r.n / maxN * 100) + '%"></i></span></span>' +
+          '<span class="tf-val">' + r.n + ' 次<span class="tiny">' + fmt(r.kcal / r.n) + " kcal／次 · 共 " + fmt(r.kcal) + "</span></span>" +
+        "</div>";
+      }).join("") +
+      '<p class="small" style="margin-top:8px">每天的「一杯」都會長成這種一整排的數字；把前幾名換成低卡的，比辛苦少吃一餐有效。</p>' +
+    "</div>";
+  }
+
+  // 蛋白質都集中在哪一餐：知道「總量不夠」還不夠，要知道是哪一餐拖的
+  function protMealCard(days) {
+    var goal = Number((state.goals || {}).protein) || 0;
+    var n = days.filter(function (d) { return d.kcal > 0; }).length;
+    if (!goal || !n) return "";
+    var byM = {};
+    MEALS.forEach(function (m) { byM[m.k] = 0; });
+    days.forEach(function (d) {
+      entriesOf(d.key).forEach(function (e) {
+        if (byM[e.meal] != null) byM[e.meal] += (Number(e.p) || 0);
+      });
+    });
+    var rows = MEALS.map(function (m) {
+      return { k: m.k, label: m.label, avg: byM[m.k] / n };
+    });
+    var total = rows.reduce(function (a, r) { return a + r.avg; }, 0);
+    var max = Math.max.apply(null, rows.map(function (r) { return r.avg; })) || 1;
+    var rec = {
+      breakfast: "加一顆蛋（12 g）＋一杯無糖豆漿（12 g）就 +24 g，最容易補的一餐",
+      lunch: "加一份雞胸肉 150 g 就 +35 g",
+      dinner: "加一份魚或雞胸 150 g 就 +35 g，或把白飯換成豆腐",
+      snack: "換成無糖豆漿 400 ml（12 g）或希臘優格"
+    };
+    // 只在「有紀錄的餐」裡找最低：點心幾乎不記，不能因此被說成拖累
+    var active = rows.filter(function (r) { return r.avg > 0.05; });
+    var lowest = active.sort(function (a, b) { return a.avg - b.avg; })[0] ||
+      { k: "", label: "", avg: total };
+    return '<div class="card">' +
+      '<p class="card-title">蛋白質都在哪一餐</p>' +
+      '<p class="card-sub">日均 ' + fmt(total, 1) + " g／目標 " + fmt(goal, 0) + " g（有紀錄的 " + n + " 天平均）</p>" +
+      rows.map(function (r) {
+        var w = Math.round(r.avg / max * 100);
+        return '<div class="pm-row">' +
+          '<span class="pm-label">' + esc(r.label) + "</span>" +
+          '<span class="pm-bar"><i style="width:' + Math.max(r.avg > 0 ? 3 : 0, w) + '%"></i></span>' +
+          '<span class="pm-val">' + (r.avg > 0 ? fmt(r.avg, 1) + " g" : "—") + "</span>" +
+        "</div>";
+      }).join("") +
+      (lowest.avg > 0 && lowest.avg <= total * 0.18
+        ? '<p class="pm-tip">' + esc(lowest.label) + "只有 " + fmt(lowest.avg, 1) + " g：<span>" +
+            (rec[lowest.k] || "") + "</span></p>"
+        : '<p class="pm-tip">各餐分得算平均，沒有哪一餐特別缺蛋白質。</p>') +
+    "</div>";
+  }
+
   function exStatsCard(days) {
     var min = 0, kcal = 0, activeDays = 0, byCat = {}, catName = {};
     days.forEach(function (d) {
@@ -866,6 +1041,249 @@
     "</div>";
   }
 
+
+  // 有運動那天吃得多還是少：驗證「運動有沒有被吃回來」
+  // 補記判定：紀錄的日期比「實際記下的日期」早 → 就是事後補的
+  function isBackfillEntry(e) {
+    if (!e || !e.ts || !e.date) return false;
+    return todayKey(new Date(e.ts)) > e.date;
+  }
+  function backfillInfo(dayKeys) {
+    var set = {}, n = 0;
+    dayKeys.forEach(function (k) {
+      entriesOf(k).forEach(function (e) {
+        if (isBackfillEntry(e)) { set[k] = 1; n++; }
+      });
+    });
+    return { days: Object.keys(set).length, n: n };
+  }
+  // 補記逐筆：哪一天、什麼品項、幾天後才補的
+  function backfillList(dayKeys) {
+    var out = [];
+    dayKeys.forEach(function (k) {
+      entriesOf(k).forEach(function (e) {
+        if (!isBackfillEntry(e)) return;
+        var made = todayKey(new Date(e.ts));
+        var diff = Math.round((new Date(made + "T12:00:00") - new Date(e.date + "T12:00:00")) / 86400000);
+        out.push({ date: e.date, wd: "日一二三四五六"[new Date(e.date + "T12:00:00").getDay()],
+          made: made, late: diff, name: e.name || "", kcal: Number(e.kcal) || 0, meal: e.meal });
+      });
+    });
+    return out.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+  }
+  // 這段期間（到今天為止）有紀錄日的平均熱量，補記後用來回一句
+  function statsPeriodAvg() {
+    var r = statsRange(state.stats);
+    var today = new Date(), s2 = 0, n = 0, c = new Date(r.start);
+    while (c <= r.end && c <= today) {
+      var k = todayKey(c), t = dayTotal(k);
+      if (t.kcal > 0) { s2 += t.kcal; n++; }
+      c.setDate(c.getDate() + 1);
+    }
+    return n ? Math.round(s2 / n) : null;
+  }
+  // 這期沒記飲食、卻有喝水／體重／運動痕跡的日子：列出來直接補
+  function missTraceDays(days) {
+    var rows = [];
+    days.forEach(function (d) {
+      if (d.future || d.kcal) return;
+      var bits = [];
+      var w = waterOf(d.key), kg = weightOf(d.key), burn = activityKcal(d.key);
+      if (w) bits.push("喝水 " + fmt(w) + " ml");
+      if (kg) bits.push("體重 " + fmt(kg, 1) + " kg");
+      if (burn) bits.push("運動 " + fmt(burn) + " kcal");
+      if (!bits.length) return;
+      rows.push({ key: d.key, wd: d.wd, bits: bits.join(" · ") });
+    });
+    return rows;
+  }
+  // 給 toast 用：補完一筆後這期還剩幾天待補
+  function missTraceLeft() {
+    var r = statsRange(state.stats), list = [], c = new Date(r.start), today = new Date();
+    while (c <= r.end) {
+      var k = todayKey(c);
+      list.push({ key: k, wd: "日一二三四五六"[c.getDay()], kcal: dayTotal(k).kcal, future: c > today });
+      c.setDate(c.getDate() + 1);
+    }
+    return missTraceDays(list).length;
+  }
+  function missTraceCard(days) {
+    var rows = missTraceDays(days);
+    if (!rows.length) return "";
+    return '<div class="card">' +
+      '<p class="card-title">這期還沒補的（有痕跡，但沒記飲食）</p>' +
+      '<p class="card-sub"><b>待補 ' + rows.length + " 天</b> · 這些天你有喝水、量體重或運動，卻沒有飲食紀錄。點「去補」直接開快填，不用在月曆裡找灰格。</p>" +
+      '<div class="vs-list">' + rows.map(function (r) {
+        return '<div class="vs-row">' +
+          '<button class="vs-day" data-day="' + r.key + '">' + r.key.slice(5).replace("-", "/") + " 週" + r.wd + "</button>" +
+          '<span class="vs-sub">' + esc(r.bits) + "</span>" +
+          '<button class="vs-day" data-day="' + r.key + '" data-qfill="1">去補</button>' +
+        "</div>";
+      }).join("") + "</div>" +
+      '<p class="small" style="margin-top:6px">只列今天以前的日子；完全沒有痕跡的空白日，請到月曆點灰格。</p>' +
+    "</div>";
+  }
+  // 漏記那天的快填：常見外食各一份，勾選就補
+  var QF_NAMES = ["雞腿便當", "滷肉飯（大碗）", "紅燒牛肉麵", "陽春麵（湯麵）",
+    "蛋餅（原味）", "無糖豆漿", "珍珠奶茶（大杯）", "韭菜水餃（10 顆）"];
+  function quickFillItems() {
+    var out = [], used = {};
+    QF_NAMES.forEach(function (nm) {
+      var pick = function (x) { return !used[x.id || x.name]; };
+      var d = (state.dishes || []).filter(function (x) { return x.name === nm && pick(x); })[0] ||
+        (state.dishes || []).filter(function (x) { return x.name && x.name.indexOf(nm) >= 0 && pick(x); })[0];
+      if (d) { used[d.id || d.name] = 1; out.push(d); }
+    });
+    return out;
+  }
+  // 快填記住上次勾了什麼（依餐別分開記）
+  var QFPICK_KEY = "diet.qfpick.v1";
+  function qfPickMap() {
+    try {
+      var m = JSON.parse(localStorage.getItem(QFPICK_KEY) || "{}");
+      return (m && typeof m === "object" && !Array.isArray(m)) ? m : {};
+    } catch (e) { return {}; }
+  }
+  function saveQfPick(meal, names) {
+    var m = qfPickMap();
+    m[meal] = names.slice(0, 10);
+    try { localStorage.setItem(QFPICK_KEY, JSON.stringify(m)); } catch (e) {}
+  }
+  function quickFillCardHtml(dayKey) {
+    var items = quickFillItems();
+    if (!items.length) return "";
+    var meal = state.qfMeal || "lunch";    // 整天沒記時通常漏的是午晚餐，預設午餐
+    // 上次這個餐別勾過的排前面並先打勾，第二次補記只要按加入
+    var pre = (qfPickMap()[meal] || []).filter(function (n) {
+      return items.some(function (d) { return d.name === n; });
+    });
+    var ordered = pre.map(function (n) {
+      return items.filter(function (d) { return d.name === n; })[0];
+    }).concat(items.filter(function (d) { return pre.indexOf(d.name) < 0; }));
+    return '<div class="card qf-card">' +
+      '<p class="card-title">補記 ' + dayLabel(dayKey) + "</p>" +
+      '<p class="card-sub">' + (function () {
+        var bits = [];
+        if ((state.activity[dayKey] || []).length) bits.push("運動");
+        if (waterOf(dayKey)) bits.push("喝水");
+        if (weightOf(dayKey)) bits.push("體重");
+        return bits.length ? "那天有" + bits.join("、") + "的紀錄，但整天沒記飲食。"
+          : "那天整天沒有紀錄。";
+      })() + "勾選真的吃過的（各一份），按下面加入就好；份量之後還能改。</p>" +
+      '<div class="chips wrap qf-meals">' + MEALS.map(function (m) {
+        return '<button class="chip" data-qf-meal="' + m.k + '" aria-pressed="' + (m.k === meal ? "true" : "false") + '">' +
+          esc(m.label) + "</button>";
+      }).join("") + "</div>" +
+      (pre.length ? '<p class="small qf-pre">上次這個餐別勾過的打勾了，按下面加入就好。</p>' : "") +
+      '<div class="qf-list">' + ordered.map(function (d, i) {
+        var amt = d.unit === "serving" ? "1 份" : fmt(d.grams) + " g";
+        return '<label class="qf-item">' +
+          '<input type="checkbox" data-qf="' + i + '"' + (pre.indexOf(d.name) >= 0 ? " checked" : "") + ' />' +
+          '<span class="qf-name">' + esc(d.name) + "</span>" +
+          '<span class="qf-amt">' + amt + "</span>" +
+          '<span class="qf-kcal">' + fmt(d.kcal) + " kcal</span>" +
+        "</label>";
+      }).join("") + "</div>" +
+      '<button class="btn" data-qf-add="1" style="width:100%">加入選取的</button>' +
+      '<button class="mini-btn" data-qf-cancel="1" style="width:100%;margin-top:8px">先不補，回上一頁</button>' +
+    "</div>";
+  }
+  function exVsEatCard(days) {
+    var on = { n: 0, kcal: 0, p: 0, burn: 0 };
+    var off = { n: 0, kcal: 0, p: 0 };
+    var perDay = [];
+    var skipped = [];                               // 有動但整天沒記飲食：最容易被平均掉的黑數
+    days.forEach(function (d) {
+      if (d.future) return;
+      var acts = state.activity[d.key] || [];
+      var burn = acts.reduce(function (s2, x) { return s2 + (Number(x.kcal) || 0); }, 0);
+      if (d.kcal <= 0) {                            // 沒記飲食的日子不能進平均，但「有動」要留下來
+        if (acts.length) skipped.push({ key: d.key, wd: d.wd, burn: burn });
+        return;
+      }
+      var g = acts.length ? on : off;
+      g.n++;
+      g.kcal += d.kcal;
+      g.p += d.protein || 0;
+      if (acts.length) on.burn += burn;
+      perDay.push({ key: d.key, kcal: d.kcal, burn: burn, acts: acts.length, wd: d.wd });
+    });
+    var enough = on.n >= 2 && off.n >= 2;           // 兩邊各至少 2 天，平均才有意義
+    if (!enough && !skipped.length) return "";
+    var avgPart;
+    if (enough) {
+      var ea = on.kcal / on.n, er = off.kcal / off.n;
+      var diff = ea - er;
+      var eburn = on.burn / on.n;
+      var ep = on.p / on.n, ep2 = off.p / off.n;
+      var verdict;
+      if (Math.abs(diff) <= 50) {
+        verdict = "兩組差不多（差 " + fmt(Math.abs(diff)) + " kcal），運動沒有讓你多吃。";
+      } else if (diff > 0) {
+        var share = eburn > 0 ? Math.round(diff / eburn * 100) : null;
+        if (share != null && share >= 100) {
+          verdict = "有動的那天多吃 " + fmt(diff) + " kcal，比那天運動消耗的 " + fmt(eburn) + " kcal 還多。";
+        } else if (share != null && share >= 80) {
+          verdict = "有動的那天多吃 " + fmt(diff) + " kcal，大約是那天運動消耗的 " + share +
+            "%——消耗的幾乎被吃回來了。";
+        } else if (share != null) {
+          verdict = "有動的那天多吃 " + fmt(diff) + " kcal，約抵掉運動消耗的 " + share + "%。";
+        } else {
+          verdict = "有動的那天多吃 " + fmt(diff) + " kcal。";
+        }
+      } else {
+        verdict = "有動的那天反而吃少 " + fmt(Math.abs(diff)) + " kcal。";
+      }
+      avgPart =
+        '<p class="card-sub">只算有記飲食的日子：有動 ' + on.n + " 天、沒動 " + off.n +
+          " 天；不是判分，是看運動有沒有被吃回來</p>" +
+        '<div class="field"><span>有運動</span><span style="font-weight:600">平均 ' + fmt(ea) + " kcal" +
+          '<span class="tiny">（蛋白 ' + fmt(ep, 0) + " g · 平均消耗 " + fmt(eburn) + " kcal）</span></span></div>" +
+        '<div class="field"><span>沒運動</span><span style="font-weight:600">平均 ' + fmt(er) + " kcal" +
+          '<span class="tiny">（蛋白 ' + fmt(ep2, 0) + " g）</span></span></div>" +
+        '<p class="verdict">' + esc(verdict) + "</p>";
+    } else {
+      avgPart = '<p class="card-sub">只算有記飲食的日子：有動 ' + on.n + " 天、沒動 " + off.n +
+        " 天；兩邊各滿 2 天才做平均，先看下面的漏記。</p>";
+    }
+    var skipPart = "";
+    if (skipped.length) {
+      var show = skipped.slice().reverse().slice(0, 6);
+      var more = skipped.length > show.length ? " 等 " + skipped.length + " 天" : "";
+      skipPart = '<p class="small vs-skip">另有 ' + skipped.length + " 天有動但整天沒記飲食（" +
+        show.map(function (d) {
+          return '<button class="vs-day" data-day="' + d.key + '" data-qfill="1">' + d.key.slice(5).replace("-", "/") + " 週" + d.wd + "</button>";
+        }).join("、") + more + "），沒有算進上面的平均。點日期可以直接補記。</p>";
+    }
+    var dayPart = "";
+    if (enough) {
+      var goalK = Number((state.goals || {}).kcal) || 0;
+      var open = !!state.exVsOpen;
+      var head = '<button class="vs-toggle" data-ex-vs="1" aria-expanded="' + (open ? "true" : "false") + '">' +
+        (open ? "收起逐日" : "看逐日：哪幾天被吃回來（" + perDay.length + " 天）") + "</button>";
+      if (open) {
+        var rows = perDay.slice().sort(function (a, b) { return a.key < b.key ? 1 : -1; }).map(function (d) {
+          // 淨差 = 吃了多少 −（目標 + 運動消耗）；負的代表當天還有赤字
+          var net = goalK ? d.kcal - goalK - d.burn : null;
+          var tone = net == null ? "" : (net > 0 ? " over" : " under");
+          return '<div class="vs-row' + tone + '">' +
+            '<button class="vs-day" data-day="' + d.key + '">' + d.key.slice(5).replace("-", "/") + " 週" + d.wd + "</button>" +
+            '<span class="vs-num">' + fmt(d.kcal) + "</span>" +
+            '<span class="vs-sub">' + (d.acts ? "動 " + fmt(d.burn) : "沒動") + "</span>" +
+            '<span class="vs-net">' + (net == null ? "—" : (net > 0 ? "+" : "") + fmt(net)) + "</span>" +
+          "</div>";
+        }).join("");
+        dayPart = head + '<div class="vs-list">' + rows + "</div>" +
+          '<p class="small" style="margin-top:6px">右欄 = 吃了 −（目標 ' + fmt(goalK) + ' + 運動消耗）：負的代表那天還有赤字，正的代表吃超過了。點日期跳到那天。</p>';
+      } else {
+        dayPart = head;
+      }
+    }
+    return '<div class="card">' +
+      '<p class="card-title">有運動的那天，吃得多還是少</p>' +
+      avgPart + skipPart + dayPart +
+    "</div>";
+  }
 
   // ---------------------------------------------------------------- 檢驗數值（只記錄＋趨勢，不做判讀）
   var LAB_FIELDS = [
@@ -918,6 +1336,42 @@
     if (w.actMin) bits.push("運動 " + fmt(w.actMin) + " 分鐘");
     return bits.join(" · ");
   }
+  // 報表用：最近 N 筆檢驗（含參考區間狀態）與每筆的檢驗前 30 天摘要
+  function labReportRows(limit) {
+    var keys = labKeys();
+    var use = keys.slice().reverse().slice(0, limit || 8).reverse();
+    return use.map(function (k) {
+      var v = state.labs[k] || {};
+      var cells = LAB_FIELDS.map(function (f) {
+        var x = Number(v[f.k]);
+        if (!(x > 0)) return { text: "—", out: false };
+        return { text: fmt(x, f.dec), out: labState(f, x) !== "in" };
+      });
+      return { key: k, cells: cells, w: labWindow(k) };
+    });
+  }
+  function labReportNote(rows) {
+    if (!rows.length) return "還沒有檢驗紀錄；在「身體資料」頁記一筆，下次列印就會出現在這裡。";
+    return "＊＝超出常用參考區間（空腹血糖 70–99、HbA1c 4.0–5.6、eGFR ≥60、肌酸酐與尿酸依性別）。" +
+      "這裡只列你輸入的數字與檢驗前 30 天的紀錄事實，不做判讀；怎麼解讀請帶回診給醫師。";
+  }
+
+  function visitCard() {
+    var nv = state.profile.nextVisit || "";
+    var d = nextVisitDays();
+    var tail = nv
+      ? (d === null ? "" : d < 0 ? "（已過 " + Math.abs(d) + " 天，回診後記得改日期）"
+          : d === 0 ? "（就是今天）" : "（還有 " + d + " 天）")
+      : "填了之後，回診前一週今日頁會提醒：先量體重、報表先印好。";
+    return '<div class="card">' +
+      '<p class="card-title">下次回診</p>' +
+      '<div class="field"><label>日期</label>' +
+        '<input id="visit-date" type="date" value="' + esc(nv) + '"></div>' +
+      '<p class="small" style="margin:6px 0 0;line-height:1.6">' + esc(tail) +
+        '　回診報表會帶這 30 天的熱量、體重與檢驗數值（統計頁最下方那張 A4）。</p>' +
+    "</div>";
+  }
+
   function labsCard() {
     var keys = labKeys();
     var latest = keys.length ? keys[keys.length - 1] : null;
@@ -1322,6 +1776,26 @@
     state.entries.push(e);
     saveEntries();
   }
+  // ---------------------------------------------------------------- 上次用多少
+  // 每種食物／料理記住「你上次實際吃的份量」，下次開份量視窗直接帶入
+  var LASTG_KEY = "diet.lastgrams.v1";
+  function lastGramsMap() {
+    try {
+      var m = JSON.parse(localStorage.getItem(LASTG_KEY) || "{}");
+      return (m && typeof m === "object") ? m : {};
+    } catch (e) { return {}; }
+  }
+  function lastGrams(kind, id) {
+    var v = lastGramsMap()[kind + ":" + id];
+    return Number(v) > 0 ? Number(v) : null;
+  }
+  function saveLastGrams(kind, id, grams) {
+    if (!(Number(grams) > 0)) return;
+    var m = lastGramsMap();
+    m[kind + ":" + id] = Math.round(Number(grams) * 10) / 10;
+    try { localStorage.setItem(LASTG_KEY, JSON.stringify(m)); } catch (e) {}
+  }
+
   function recipeTotal(r) {
     var t = { kcal: 0, p: 0, f: 0, c: 0, grams: 0 };
     (r.items || []).forEach(function (it) {
@@ -1337,6 +1811,13 @@
     // serving 已經寫了重量（「1 個（186 g）」）就不要重複顯示「共 186 g」
     return (/約\s*\d/.test(t) || /ml/i.test(t) || /\d\s*g\b/.test(t) || /克/.test(t))
       ? "" : "共 " + fmt(d.grams) + " g";
+  }
+  // 卡片上的來源短標籤（badge 的 sourceLabel 太長，放進名字後面會像名字的一部分）
+  function dishSrcShort(d) {
+    if (d.source === "brand") return d.brand || "品牌";
+    if (d.source === "official") return "官方配方";
+    if (d.source === "mine") return "我的料理";
+    return "估算";
   }
   function dishBadge(d) {
     if (d.source === "brand") {
@@ -1515,8 +1996,31 @@
   }
 
   // ---------------------------------------------------------------- 搜尋邏輯
+  // 口語名 → 資料庫實際用詞。TFND 用的是官方標準名（去皮清肉、甘藍、蕹菜），
+  // 一般人搜「雞胸」「高麗菜」「空心菜」會搜不到或搜到湯品，這裡補一層對照。
+  var EX_ALIAS = {
+    "雞胸": "去皮清肉", "雞胸肉": "去皮清肉", "雞清肉": "去皮清肉",
+    "豬里肌": "里肌肉", "里肌": "里肌肉", "豬排": "里肌肉",
+    "地瓜葉": "甘藷葉",
+    "高麗菜": "甘藍",
+    "空心菜": "蕹菜",
+    "A菜": "萵苣", "a菜": "萵苣", "大陸妹": "萵苣",
+    "板豆腐": "傳統豆腐",
+    "無糖豆漿": "豆漿",
+    "鮮奶": "鮮乳", "牛奶": "鮮乳",
+    "優格": "發酵乳",
+    "吐司": "土司",
+    "牛肉片": "牛肉",
+    "火鍋肉片": "火鍋片",
+    "十穀米": "糙米",
+    "蝦子": "蝦仁"
+  };
+  function aliasOf(q) { return EX_ALIAS[String(q).trim().toLowerCase()] || null; }
+
   function searchFoods(q, cat) {
     var query = q.trim().toLowerCase();
+    var al = aliasOf(query);
+    state.aliasUsed = null;
     var out = [];
     for (var i = 0; i < state.index.length; i++) {
       var it = state.index[i];
@@ -1524,7 +2028,15 @@
       if (cat && cat !== "全部" && (f[F.cat] || "未分類") !== cat) continue;
       if (query) {
         var name = String(f[F.name]).toLowerCase();
-        if (it.t.indexOf(query) < 0) continue;
+        var direct = it.t.indexOf(query) > -1;
+        var viaAlias = al ? it.t.indexOf(al) > -1 : false;
+        if (!direct && !viaAlias) continue;
+        if (viaAlias && !direct) {            // 靠對照詞找到的，直接排最前
+          state.aliasUsed = al;
+          // 名字以對照詞開頭的（甘藍(圓球形)）比只沾到邊的（脫水甘藍、芥蘭菜）更該在前面
+          out.push({ f: f, score: name.indexOf(al.toLowerCase()) === 0 ? 1 : 6, par: it.par });
+          continue;
+        }
         // 評分：官方品名完全相符最前，其次俗名（香蕉、雞胸肉這類口語名）完全相符。
         // 中文資料的俗名欄是逗號分隔多個叫法，必須逐個比對，不能整串比對。
         var score = 40;
@@ -2223,6 +2735,7 @@
       planCard(st) +
       paceCard(st) +
       calCard(st) +
+      visitCard() +
       labsCard() +
       '<div class="card">' +
         '<p class="card-title">依你的狀況提醒</p>' +
@@ -2479,6 +2992,14 @@
       renderBodyResult();
       toast("已取消校正，回到公式值");
     });
+    // 下次回診（這個欄位在 renderBodyResult 裡生成，事件要在這裡綁）
+    var vd = $("#visit-date");
+    if (vd) vd.addEventListener("change", function () {
+      state.profile.nextVisit = this.value || null;
+      saveProfile();
+      renderBodyResult();
+      toast(state.profile.nextVisit ? "回診日已記下：" + state.profile.nextVisit : "已清除回診日");
+    });
   }
 
   // ---------------------------------------------------------------- 畫面：搜尋
@@ -2495,12 +3016,51 @@
     return '<div class="day-hint">正在補記 <b>' + dayLabel(state.day) + '</b>' +
       '<button class="mini-btn" id="hint-today">回到今天</button></div>';
   }
+  // 從今日頁「＋ 加」過來時，提醒會記到哪一餐
+  function mealHintBar() {
+    if (!state.mealPreset) return "";
+    return '<div class="day-hint">加入的會記到 <b>' + mealLabel(state.mealPreset) + '</b>' +
+      '<button class="mini-btn" id="hint-meal">照時間自動判斷</button></div>';
+  }
+  function bindMealHint() {
+    var b = $("#hint-meal");
+    if (b) b.addEventListener("click", function () {
+      state.mealPreset = null;
+      toast("已改成依時間自動判斷餐別");
+      render();
+    });
+  }
   function bindDayHint() {
     var b = $("#hint-today");
     if (b) b.addEventListener("click", function () {
       state.day = null;
       toast("已回到今天");
       render();
+    });
+  }
+
+  function sortRow() {
+    var opts = [["rel", "相關"], ["kcal", "熱量低→高"], ["prot", "蛋白質高→低"]];
+    return '<div class="pick-row sort-row">' +
+      '<span class="small sort-lead">排序</span>' +
+      opts.map(function (o) {
+        return '<button class="chip' + (state.sort === o[0] ? " on" : "") + '" data-sort="' + o[0] +
+          '" aria-pressed="' + (state.sort === o[0]) + '">' + o[1] + "</button>";
+      }).join("") +
+    "</div>";
+  }
+  function bindSortRow() {
+    var row = document.querySelector(".sort-row");
+    if (!row) return;
+    row.addEventListener("click", function (e) {
+      var b = e.target.closest("button[data-sort]");
+      if (!b) return;
+      state.sort = b.getAttribute("data-sort");
+      Array.prototype.forEach.call(row.querySelectorAll("button"), function (x) {
+        x.setAttribute("aria-pressed", String(x === b));
+        x.classList.toggle("on", x === b);
+      });
+      updateResults();
     });
   }
 
@@ -2525,7 +3085,7 @@
 
   function renderSearchFoods() {
     var cats = ["全部"].concat(state.categories);
-    view.innerHTML = modeSeg() + dayHintBar() +
+    view.innerHTML = modeSeg() + dayHintBar() + mealHintBar() +
       '<div class="search-box">' +
         '<span class="icon">🔍</span>' +
         '<input id="q" type="search" inputmode="search" autocomplete="off" ' +
@@ -2538,7 +3098,18 @@
             (state.cat === c ? "true" : "false") + '">' + esc(c) + "</button>";
         }).join("") +
       "</div>" +
+      '<div class="pick-row search-tools">' +
+        '<button class="chip" id="pick-toggle" aria-pressed="' + (state.pick.on ? "true" : "false") + '">☑ 多選加入</button>' +
+        '<button class="chip" id="eatfit-toggle" aria-pressed="' + (state.eatFit ? "true" : "false") + '">🍽 吃得下</button>' +
+        '<span class="small">' + (state.eatFit
+          ? "只顯示每 100 g ≤ " + fmt(leftKcalNow()) + " kcal（這天還剩這麼多）"
+          : state.pick.on
+            ? "點品項勾起來，再一次加進同一餐"
+            : "一次記好幾樣（便當菜、早餐）") + "</span>" +
+      "</div>" +
+      sortRow() +
       '<div id="results" class="food-list" style="margin-top:12px"></div>' +
+      '<div id="pickbar" class="pickbar" hidden></div>' +
       '<div style="margin-top:14px;text-align:center">' +
         '<button class="btn secondary" id="add-custom" style="width:auto;padding:9px 14px;font-size:14px">' +
           "＋ 自訂食物（自己煮的、沒上榜的）</button>" +
@@ -2551,6 +3122,9 @@
 
     bindModeSeg();
     bindDayHint();
+    bindMealHint();
+    bindSortRow();
+    renderPickBar();
     var input = $("#q");
     var timer = null;
     input.addEventListener("input", function () {
@@ -2568,16 +3142,40 @@
       var b = e.target.closest(".chip");
       if (!b) return;
       state.cat = b.getAttribute("data-cat");
-      Array.prototype.forEach.call(document.querySelectorAll(".chip"), function (c) {
+      Array.prototype.forEach.call(document.querySelectorAll("#cats .chip"), function (c) {
         c.setAttribute("aria-pressed", c === b ? "true" : "false");
       });
       updateResults();
+    });
+    var ef1 = $("#eatfit-toggle");
+    if (ef1) ef1.addEventListener("click", function () {
+      state.eatFit = !state.eatFit;
+      render();
+      toast(state.eatFit ? "只顯示吃得下的（剩 " + fmt(leftKcalNow()) + " kcal）" : "已顯示全部");
     });
     $("#add-custom").addEventListener("click", function () {
       openCustomSheet(null, state.query.trim());
     });
     $("#results").addEventListener("click", function (e) {
       if (e.target.closest("#empty-add")) { openCustomSheet(null, state.query.trim()); return; }
+      var qa = e.target.closest(".quick-add");
+      if (qa) {
+        e.preventDefault(); e.stopPropagation();
+        var qid = Number(qa.getAttribute("data-quick"));
+        var qf = state.foods.filter(function (x) { return Number(x[F.id]) === qid; })[0];
+        if (!qf) return;
+        var qg = lastGrams("food", qid) || pickGrams(qf);
+        var qm = state.mealPreset || defaultMeal();
+        var qd = viewDay();
+        addEntry(qf, qg, qm, qd);
+        var added = state.entries[state.entries.length - 1];
+        render();
+        toastAction("已加入" + mealLabel(qm) + "：" + displayName(qf[F.name]) + " " + fmt(qg) +
+          " g · " + restTail(qd), "復原", function () {
+          removeEntry(added.ts); render(); toast("已移回");
+        });
+        return;
+      }
       var star = e.target.closest(".fav");
       if (star) {
         e.preventDefault(); e.stopPropagation();
@@ -2588,6 +3186,10 @@
       }
       var row = e.target.closest(".food");
       if (!row) return;
+      if (state.pick.on && row.hasAttribute("data-id")) {
+        togglePick(Number(row.getAttribute("data-id")), row);
+        return;
+      }
       if (row.hasAttribute("data-did")) {
         var dd = dishByNumId(Number(row.getAttribute("data-did")));
         if (dd) openDishSheet(dd);
@@ -2612,7 +3214,7 @@
     var cats = ["全部"].concat(dishCats());
     var builtin = state.dishes.length, mine = state.myDishes.length;
     var nb = state.dishes.filter(function (x) { return x.source === "brand"; }).length;
-    view.innerHTML = modeSeg() + dayHintBar() +
+    view.innerHTML = modeSeg() + dayHintBar() + mealHintBar() +
       '<div class="search-box">' +
         '<span class="icon">🍜</span>' +
         '<input id="q" type="search" inputmode="search" autocomplete="off" ' +
@@ -2624,6 +3226,12 @@
           return '<button class="chip" data-dcat="' + esc(c) + '" aria-pressed="' +
             (state.dishCat === c ? "true" : "false") + '">' + esc(c) + "</button>";
         }).join("") +
+      "</div>" +
+      '<div class="pick-row search-tools">' +
+        '<button class="chip" id="eatfit-toggle-d" aria-pressed="' + (state.eatFit ? "true" : "false") + '">🍽 吃得下</button>' +
+        '<span class="small">' + (state.eatFit
+          ? "只顯示一份 ≤ " + fmt(leftKcalNow()) + " kcal 的料理（這天還剩這麼多）"
+          : "依這天還剩的額度過濾料理") + "</span>" +
       "</div>" +
       '<div id="dresults" class="food-list" style="margin-top:12px"></div>' +
       '<div style="margin-top:14px;text-align:center">' +
@@ -2637,6 +3245,7 @@
 
     bindModeSeg();
     bindDayHint();
+    bindMealHint();
     var input = $("#q");
     var timer = null;
     input.addEventListener("input", function () {
@@ -2656,12 +3265,37 @@
       });
       updateDishResults();
     });
+    var ef2 = $("#eatfit-toggle-d");
+    if (ef2) ef2.addEventListener("click", function () {
+      state.eatFit = !state.eatFit;
+      render();
+      toast(state.eatFit ? "只顯示吃得下的（剩 " + fmt(leftKcalNow()) + " kcal）" : "已顯示全部");
+    });
     $("#new-recipe").addEventListener("click", function () {
       state.recipe = { id: null, name: "", serving: "", items: [] };
       state.recipeQ = "";
       navigate("#/recipe");
     });
     $("#dresults").addEventListener("click", function (e) {
+      var qa = e.target.closest(".quick-add");
+      if (qa) {
+        e.preventDefault(); e.stopPropagation();
+        var qd2 = dishByNumId(Number(qa.getAttribute("data-quickd")));
+        if (!qd2) return;
+        var qa2 = lastGrams("dish", qd2.numId) ||
+          (qd2.unit === "serving" ? 1 : (Number(qd2.grams) || 100));
+        var qm2 = state.mealPreset || defaultMeal();
+        var day2 = viewDay();
+        addDishEntry(qd2, qa2, qm2, day2);
+        var added2 = state.entries[state.entries.length - 1];
+        render();
+        toastAction("已加入" + mealLabel(qm2) + "：" + qd2.name + " " +
+          (qd2.unit === "serving" ? fmt(qa2) + " 份" : fmt(qa2) + " g") + " · " + restTail(day2),
+          "復原", function () {
+            removeEntry(added2.ts); render(); toast("已移回");
+          });
+        return;
+      }
       var star = e.target.closest(".fav");
       if (star) {
         e.preventDefault(); e.stopPropagation();
@@ -2692,21 +3326,26 @@
   function updateDishResults() {
     var box = $("#dresults");
     if (!box) return;
-    var list, title = "", favBlock = "";
+    var list, title = "", favBlock = "", quickRows = false;
     if (!state.query.trim() && state.dishCat === "全部") {
       var fds = favDishes();
       if (fds.length) {
         favBlock = '<div class="section-title">我的最愛（' + fds.length + "）</div>" +
-          fds.map(dishRowHtml).join("");
+          fds.map(function (d) { return dishRowHtml(d); }).join("");
       } else {
         favBlock = '<div class="fav-tip">☆ 在料理右邊點星星，常吃的就會釘在這裡</div>';
       }
       list = recentDishes(6);
       title = list.length ? "最近記錄" : "全部料理";
+      quickRows = list.length > 0;
       if (!list.length) list = sortDishes(allDishes());
     } else {
       list = searchDishes(state.query, state.dishCat);
       title = state.query.trim() ? "搜尋結果" : state.dishCat;
+    }
+    if (state.eatFit) {
+      var dl = leftKcalNow();
+      list = list.filter(function (d) { return (Number(d.kcal) || 0) <= dl; });
     }
     var html = favBlock;
     if (title) {
@@ -2724,7 +3363,9 @@
           : "") +
         "</div>";
     } else {
-      html += list.map(function (d) { return dishRowHtml(d); }).join("");
+      html += list.map(function (d) {
+        return dishRowHtml(d, quickRows ? { quick: true } : null);
+      }).join("");
     }
     box.innerHTML = html;
     var er = $("#empty-recipe");
@@ -2740,10 +3381,79 @@
     });
   }
 
+  // ---- 多選加入：勾幾樣，再一次進同一餐
+  function pickGrams(f) {
+    var ps = tablePortions(f);
+    if (ps.length && Number(ps[0].grams) > 0) return Number(ps[0].grams);
+    if (f[F.dg] && Number(f[F.dg]) > 0) return Number(f[F.dg]);
+    return 100;
+  }
+  function pickTotals() {
+    var kcal = 0, n = state.pick.ids.length;
+    state.pick.ids.forEach(function (id) {
+      var f = state.foods.filter(function (x) { return x[F.id] === id; })[0];
+      if (!f) return;
+      kcal += nutritionFor(f, pickGrams(f)).kcal;
+    });
+    return { n: n, kcal: Math.round(kcal) };
+  }
+  function togglePick(id, row) {
+    var i = state.pick.ids.indexOf(id);
+    if (i > -1) state.pick.ids.splice(i, 1);
+    else state.pick.ids.push(id);
+    var on = state.pick.ids.indexOf(id) > -1;
+    if (row) {
+      row.classList.toggle("picked", on);
+      var box = row.querySelector(".pick-box");
+      if (box) box.textContent = on ? "✓" : "";
+    }
+    renderPickBar();
+  }
+  function renderPickBar() {
+    var bar = $("#pickbar");
+    if (!bar) return;
+    if (!state.pick.on) { bar.hidden = true; bar.innerHTML = ""; return; }
+    var t = pickTotals();
+    var meal = state.pick.meal || defaultMeal();
+    state.pick.meal = meal;
+    bar.hidden = false;
+    bar.innerHTML =
+      '<div class="pb-top"><b>已選 ' + t.n + " 項</b>" +
+        (t.n ? '<span class="pb-kcal">約 ' + fmt(t.kcal) + " kcal</span>" : '<span class="pb-kcal">預設份量，加入後可再改</span>') +
+        '<button class="icon-btn pb-x" id="pick-clear" aria-label="清除勾選">✕</button></div>' +
+      '<div class="pb-bot">' +
+        '<div class="seg pb-meal">' + MEALS.map(function (m) {
+          return '<button data-pb-meal="' + m.k + '" aria-pressed="' + (m.k === meal ? "true" : "false") + '">' + m.label + "</button>";
+        }).join("") + "</div>" +
+        '<button class="btn" id="pick-add"' + (t.n ? "" : " disabled") + ">加入" + mealLabel(meal) + "</button>" +
+      "</div>";
+  }
+  function addPicked() {
+    if (!state.pick.ids.length) { toast("先勾幾樣"); return; }
+    var meal = state.pick.meal || defaultMeal();
+    var day = viewDay(), n = 0;
+    state.pick.ids.forEach(function (id) {
+      var f = state.foods.filter(function (x) { return x[F.id] === id; })[0];
+      if (!f) return;
+      addEntry(f, pickGrams(f), meal, day);
+      n++;
+    });
+    state.pick.ids = [];
+    render();
+    toast("已加入 " + n + " 項到" + mealLabel(meal) +
+      (day === todayKey() ? "" : "（" + dayLabel(day) + "）") + " · " + restTail(day));
+  }
+
+  // 搜尋頁的「吃得下」：用這天的剩餘額度當上限（食物看 100 g、料理看一份）
+  function searchDayKey() { return state.day || todayKey(); }
+  function leftKcalNow() {
+    var t = totalsOf(entriesOf(searchDayKey()));
+    return Math.max(0, (state.goals.kcal || 0) - t.kcal);
+  }
   function updateResults() {
     var box = $("#results");
     if (!box) return;
-    var list, title = "", favBlock = "";
+    var list, title = "", favBlock = "", quickRows = false;
     var browsing = !state.query.trim() && state.cat === "全部";
     if (browsing) {
       // 我的最愛：常用的食物釘在最上面，不必每次搜
@@ -2757,13 +3467,28 @@
       }
       list = recentFoods(8);
       title = list.length ? "最近記錄" : "全部食物";
+      quickRows = list.length > 0;      // 只有「最近記錄」那幾列給一鍵加入，全部食物時不給（避免誤按）
       if (!list.length) list = searchFoods("", "全部");
     } else {
       list = searchFoods(state.query, state.cat);
       title = state.query.trim() ? "搜尋結果" : state.cat;
     }
+    if (state.eatFit) {
+      var lim = leftKcalNow();
+      list = list.filter(function (f) { return (Number(f[F.kcal]) || 0) <= lim; });
+    }
+    // 排序：有搜尋字或選了分類才排（首頁「最近記錄」保持時間序）
+    if (state.sort !== "rel" && !browsing) {
+      list = list.slice().sort(function (a, b) {
+        if (state.sort === "kcal") return (Number(a[F.kcal]) || 0) - (Number(b[F.kcal]) || 0);
+        return (Number(b[F.protein]) || 0) - (Number(a[F.protein]) || 0);
+      });
+    }
     var html = favBlock;
     if (title) html += '<div class="section-title">' + esc(title) + (state.query.trim() || state.cat !== "全部" ? "（" + list.length + "）" : "") + "</div>";
+    if (state.query.trim() && state.aliasUsed) {
+      html += '<p class="alias-note">資料庫裡叫「' + esc(state.aliasUsed) + "」，用這個字幫你找</p>";
+    }
     if (!list.length) {
       var missN = missCount(state.query.trim());
       html += '<div class="empty"><b>查不到這個食物</b>換個關鍵字，或自己新增一筆。<br><br>' +
@@ -2775,8 +3500,11 @@
                 : "") +
               "</div>";
     } else {
-      html += list.map(function (f) { return foodRowHtml(f); }).join("");
+      html += list.map(function (f) {
+        return foodRowHtml(f, quickRows ? { quick: true } : null);
+      }).join("");
     }
+    box.classList.toggle("picking", !!(state.pick && state.pick.on));
     box.innerHTML = html;
     var em = $("#empty-miss");
     if (em) em.addEventListener("click", function () {
@@ -2788,11 +3516,40 @@
 
   // ---------------------------------------------------------------- 還能吃什麼
   // 依「今天還剩多少熱量」與「蛋白質還差多少」，從食材庫挑幾樣現在吃最合適的
-  function eatingSuggestions(t, g, limit) {
+  // 時段對應的料理類別：早餐時段不推紅燒牛肉麵，晚上也不推蛋餅
+  var EAT_CATS = {
+    breakfast: ["早餐", "麵食點心", "飲料"],
+    lunch: ["飯類", "麵類", "小吃", "湯品", "配菜", "麵食點心", "連鎖品牌"],
+    dinner: ["飯類", "麵類", "小吃", "湯品", "配菜", "連鎖品牌", "麵食點心"],
+    snack: ["小吃", "飲料", "配菜", "麵食點心", "早餐"]
+  };
+  var MAIN_CATS = ["飯類", "麵類", "麵食點心", "連鎖品牌"];
+  var EAT_CAP = { breakfast: 700, lunch: 900, dinner: 900, snack: 400 };
+
+  // 上次同一餐實際吃的那一組（「這一餐就這樣吃」按了什麼），下一餐／隔天優先推同一組
+  var EATLOG_KEY = "diet.eatlog.v1";
+  function loadEatLog() {
+    try { var a = JSON.parse(localStorage.getItem(EATLOG_KEY) || "[]"); return Array.isArray(a) ? a : []; }
+    catch (e) { return []; }
+  }
+  function pushEatLog(meal, ids, kcal) {
+    if (!ids || ids.length < 2) return;
+    var k = ids.join(",");
+    var arr = loadEatLog().filter(function (x) { return !(x.meal === meal && (x.ids || []).join(",") === k); });
+    arr.unshift({ meal: meal, ids: ids, kcal: Math.round(kcal), ts: Date.now() });
+    try { localStorage.setItem(EATLOG_KEY, JSON.stringify(arr.slice(0, 40))); } catch (e) {}
+  }
+  function lastEatLog(meal) {
+    var arr = loadEatLog().filter(function (x) { return x.meal === meal && x.ids && x.ids.length >= 2; });
+    arr.sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+    return arr[0] || null;
+  }
+  function eatingSuggestions(t, g, limit, mealKey, turn) {
     var left = g.kcal - t.kcal;
     var pGap = Math.max(0, (g.protein || 0) - t.protein);
-    if (left < 150) return { left: left, pGap: pGap, list: [] };
-    var cap = Math.min(left * 0.85, 900);
+    var out = { left: left, pGap: pGap, list: [], mealKey: mealKey || null, combo: [], comboK: 0 };
+    if (left < 150) return out;
+    var cap = Math.min(left * 0.85, EAT_CAP[mealKey] || 900);
     // 建議「一道菜」而不是生食材：從內建料理＋品牌＋我的料理裡挑，
     // 一份的熱量要吃得下（不超過剩餘的 85%），三大營養素齊全才納入
     var pool = allDishes().filter(function (d) {
@@ -2801,33 +3558,210 @@
       if (d.p === null || d.p === undefined) return false;
       return true;
     });
-    var picked = [], usedCat = {};
-    var take = function (list) {
-      list.forEach(function (d) {
-        if (picked.length >= (limit || 4)) return;
-        var c = String(d.cat || "");
-        if ((usedCat[c] || 0) >= 1) return;
-        usedCat[c] = 1;
-        picked.push(d);
-      });
+    // 先從「這個時段該吃的類別」挑，不夠才用全部
+    var cats = EAT_CATS[mealKey] || null;
+    var timed = cats ? pool.filter(function (d) { return cats.indexOf(String(d.cat || "")) >= 0; }) : pool;
+    if (!timed.length) timed = pool;
+
+    var byP = function (a, b) { return (Number(b.p) / Number(b.kcal)) - (Number(a.p) / Number(a.kcal)); };
+    // 配菜要看「能給多少蛋白」而不是密度：7 kcal 的美式咖啡密度很高，但補不了蛋白
+    var byPAbs = function (a, b) {
+      return (Number(b.p) - Number(a.p)) || (Number(b.p) / Number(b.kcal)) - (Number(a.p) / Number(a.kcal));
     };
-    if (pGap >= 15) {
-      // 蛋白質還差很多 → 每 1 kcal 能給多少蛋白質高者優先（肉類、魚、豆製品的主菜）
-      take(pool.filter(function (d) { return Number(d.p) >= 10; })
-        .sort(function (a, b) {
-          return (Number(b.p) / Number(b.kcal)) - (Number(a.p) / Number(a.kcal));
-        }));
-    } else {
-      // 蛋白質差不多 → 挑熱量剛好補上剩一半的那一道
-      var target = left / 2;
-      take(pool.slice().sort(function (a, b) {
-        return Math.abs(Number(a.kcal) - target) - Math.abs(Number(b.kcal) - target);
-      }));
+    var byFit = function (target) {
+      return function (a, b) { return Math.abs(Number(a.kcal) - target) - Math.abs(Number(b.kcal) - target); };
+    };
+    // 一餐要先有「主餐」，再配湯／菜／飲料；只推一堆小菜會吃不飽
+    var mains = timed.filter(function (d) { return MAIN_CATS.indexOf(String(d.cat || "")) >= 0; });
+    var sides = timed.filter(function (d) { return MAIN_CATS.indexOf(String(d.cat || "")) < 0; });
+    if (!mains.length) mains = timed.slice();
+    // 主餐一律以「吃得下的一餐量」為主（蛋白質靠配菜補）
+    mains.sort(byFit(cap * 0.6));
+    sides.sort(pGap >= 15 ? byPAbs : byFit(cap * 0.3));
+
+    // 「換一批」：同樣的缺口換一組菜，不然每天推的都一樣
+    var rot = function (arr) {
+      var off = ((Number(turn) || 0) % Math.max(1, arr.length));
+      return arr.slice(off).concat(arr.slice(0, off));
+    };
+    mains = rot(mains); sides = rot(sides);
+
+    // 飲料歸同一類：不然會推薦「豆漿＋豆漿」兩種寫法
+    var ck = function (d) {
+      var c = String(d.cat || "");
+      if (c === "飲料" || /豆漿|奶茶|咖啡|紅茶|米漿|鮮奶|茶飲/.test(String(d.name || ""))) return "drink";
+      return c;
+    };
+    var list = [], combo = [], used = {}, usedName = {}, kSum = 0;
+    var main = mains[0];
+    if (main) {
+      list.push(main); combo.push(main);
+      used[ck(main)] = 1; usedName[main.name] = 1;
+      kSum += Number(main.kcal) || 0;
     }
-    return { left: left, pGap: pGap, list: picked };
+    sides.forEach(function (d) {
+      if (combo.length >= 3) return;
+      var k = Number(d.kcal) || 0;
+      if (kSum + k > cap * 1.1) return;
+      var c = ck(d);
+      if (used[c] || usedName[d.name]) return;
+      used[c] = 1; usedName[d.name] = 1; combo.push(d); list.push(d); kSum += k;
+    });
+    // 清單再補到 limit 道（同類別不重複），讓使用者有別的選擇
+    var notIn = function (d) { return list.indexOf(d) < 0; };
+    var fitRest = pGap >= 15 ? byP : byFit(cap * 0.45);
+    timed.filter(notIn).sort(fitRest).concat(pool.filter(notIn).sort(fitRest)).forEach(function (d) {
+      if (list.length >= ((mealKey === "breakfast" ? 3 : 0) || limit || 4)) return;
+      var c = ck(d);
+      if (used[c] || usedName[d.name]) return;
+      used[c] = 1; usedName[d.name] = 1; list.push(d);
+    });
+    // 上次同一餐吃過的那組（3 天內、品項還在、量還吃得下）→ 直接放最前面，省掉每次重選
+    if (!turn && mealKey) {
+      var lg = lastEatLog(mealKey);
+      if (lg && lg.ts && (Date.now() - lg.ts) < 3 * 86400000) {
+        var ds = [];
+        lg.ids.forEach(function (id) {
+          var d = dishByNumId(Number(id));
+          if (d && ds.indexOf(d) < 0) ds.push(d);
+        });
+        var sum = ds.reduce(function (a, d) { return a + (Number(d.kcal) || 0); }, 0);
+        if (ds.length >= 2 && sum >= 200 && sum <= cap * 1.1) {
+          combo = ds;
+          list = ds.concat(list.filter(function (d) { return ds.indexOf(d) < 0; })).slice(0, Math.max(ds.length, limit || 4));
+          kSum = sum;
+          out.remembered = true;
+        }
+      }
+    }
+    out.list = list; out.combo = combo; out.comboK = kSum;
+    return out;
   }
 
   // ---------------------------------------------------------------- 畫面：今日
+  // 這一餐的時段開始了沒（今天還沒到就不顯示「還沒記」）
+  function mealStarted(k) {
+    var h = new Date().getHours();
+    if (k === "breakfast") return h >= 4;
+    if (k === "lunch") return h >= 11;
+    if (k === "dinner") return h >= 17;
+    return h >= 15;   // 點心
+  }
+
+  // 蛋白質缺口：下午或晚上如果蛋白質還差一大截，給三個「日常、算得出來」的補法
+  // （減重期蛋白質不夠，掉的會是肌肉；比催吃東西值得提醒）
+  // 為什麼不用食物庫挑：TFND 的名字是「去皮清肉(肉雞)」這種，硬挑會出現鯊魚煙、鮮味露。
+  var PROT_FIX = [
+    { name: "雞蛋（2 顆）", grams: 100, kcal: 134, p: 12.1, f: 8.9, c: 1.0 },
+    { name: "無糖豆漿（400 ml）", grams: 400, kcal: 120, p: 12.4, f: 6.4, c: 5.2 },
+    { name: "雞胸肉（150 g）", grams: 150, kcal: 248, p: 34.7, f: 2.7, c: 0 }
+  ];
+  function protGapCard(t, g, isToday) {
+    if (!isToday) return "";
+    var h = new Date().getHours();
+    if (h < 13) return "";                       // 下午才提醒，早上不用急
+    var goal = Number(g.protein) || 0;
+    if (!goal || t.protein >= goal * 0.7) return "";
+    var gap = goal - t.protein;
+    var left = Math.max(0, (Number(g.kcal) || 0) - t.kcal);
+    var rows = PROT_FIX.map(function (x, i) {
+      var over = x.kcal > left;
+      return '<div class="prot-row">' +
+        '<span class="prot-main"><b>' + esc(x.name) + "</b>" +
+          '<span class="prot-sub">約 ' + fmt(x.kcal) + " kcal · 蛋白 " + fmt(x.p, 1) + " g" +
+            (over ? " · 超出剩下的 " + fmt(left) + " kcal" : "") + "</span></span>" +
+        '<button class="mini-btn" type="button" data-prot-add="' + i + '">＋ 加入</button>' +
+      "</div>";
+    }).join("");
+    var eq = gap + " g 蛋白質大約等於雞胸 " + Math.round(gap / 0.23 / 10) * 10 + " g。";
+    return '<div class="card prot-gap">' +
+      '<p class="card-title">蛋白質還差 ' + fmt(gap) + " g</p>" +
+      '<p class="card-sub">今天 ' + fmt(t.protein) + "／目標 " + fmt(goal) + " g" +
+        (left > 0 ? "，還有 " + fmt(left) + " kcal 額度" : "，熱量已經用完") + "</p>" +
+      rows +
+      '<p class="small" style="margin:8px 0 0;line-height:1.6">' + esc(eq) +
+        "挑一樣加進下一餐就好，不必全吃完（數值是常見份量的估算）。蛋白質不夠時掉的會是肌肉，體重掉得快、線條不會變好。</p>" +
+    "</div>";
+  }
+  function addProtFix(i) {
+    var x = PROT_FIX[i];
+    if (!x) return;
+    var meal = state.mealPreset || defaultMeal();
+    state.entries.push({
+      id: null, name: x.name, grams: x.grams, unit: "g",
+      kcal: x.kcal, p: x.p, f: x.f, c: x.c,
+      meal: meal, date: viewDay(), ts: Date.now()
+    });
+    saveEntries();
+    render();
+    toast("已加入" + mealLabel(meal) + "：" + x.name + " · " + restTail(viewDay()));
+  }
+
+  // 回診前一週：提醒先量體重、報表可以先印（回診看的是長期趨勢，不是單日）
+  function visitNoteHtml() {
+    var d = nextVisitDays();
+    if (d === null || d < 0 || d > 7) return "";
+    var nv = state.profile.nextVisit;
+    var ack = "";
+    try { ack = localStorage.getItem(VISITACK_KEY) || ""; } catch (e) {}
+    if (ack === nv) return "";
+    var logged = 0;
+    for (var i = 0; i < 30; i++) {
+      if (dayTotal(shiftKey(todayKey(), -i)).kcal > 0) logged++;
+    }
+    var ws = [];
+    for (var j = 0; j < 30; j++) {
+      var k = shiftKey(todayKey(), -j);
+      var w = weightOf(k);
+      if (w) ws.push(w);
+    }
+    var kgTxt = ws.length > 1 ? "，體重 " + (ws[0] - ws[ws.length - 1] < 0 ? "−" : "＋") +
+      fmt(Math.abs(ws[0] - ws[ws.length - 1]), 1) + " kg（" + ws.length + " 次）" : "";
+    return '<div class="card visit">' +
+      '<p class="card-title">📅 ' + esc(visitMd(nv)) + " 回診" +
+        (d === 0 ? "（就是今天）" : " · 還有 " + d + " 天") + "</p>" +
+      '<p class="small" style="line-height:1.65">這 30 天記了 <b>' + logged + " 天</b>" + esc(kgTxt) +
+        "。出門前先量一次體重，報表可以先印好帶去。</p>" +
+      '<div class="visit-row">' +
+        '<button class="mini-btn" id="visit-print" type="button">印回診報表</button>' +
+        '<button class="mini-btn" id="visit-ack" type="button">這週不提醒</button>' +
+      "</div></div>";
+  }
+
+  // 每日狀況標記：聚餐／喝酒／出差…（可完全不填，統計會把有標記的日子分開算）
+  function tagRowHtml(dayKey) {
+    var cur = tagsOf(dayKey);
+    return '<div class="tag-strip">' +
+      '<span class="tag-lead">這天有</span>' +
+      TAGS.map(function (t) {
+        var on = cur.indexOf(t) > -1;
+        return '<button type="button" class="tag-chip' + (on ? " on" : "") + '" data-tag="' + esc(t) +
+          '" aria-pressed="' + on + '">' + esc(t) + "</button>";
+      }).join("") +
+      '<span class="tag-hint">不填也可以；填了統計會分開算</span>' +
+    "</div>";
+  }
+
+  // 「今天記得太少？」：晚上 20:00 後若只記到目標一半，多半是漏記（赤字會被高估）
+  var LOWACK_KEY = "diet.lowack.v1";
+  function lowNoteHtml(dayKey, isToday, t, g) {
+    if (!isToday || !t.kcal) return "";
+    var h = new Date().getHours();
+    if (h < 20) return "";
+    if (!g.kcal || t.kcal > g.kcal * 0.5) return "";
+    var ack = "";
+    try { ack = localStorage.getItem(LOWACK_KEY) || ""; } catch (e) {}
+    if (ack === dayKey) return "";
+    return '<div class="low-note">' +
+      '<b>今天只記了 ' + fmt(t.kcal) + " kcal</b>" +
+      '<span>現在 ' + h + ":00，離目標還差 " + fmt(g.kcal - t.kcal) +
+        " kcal。下午的飲料、晚餐如果還沒記，統計的赤字會被高估。</span>" +
+      '<div class="low-row">' +
+        '<a class="mini-btn" href="#/search">去補記</a>' +
+        '<button class="mini-btn" id="low-ok" type="button">今天真的只吃這樣</button>' +
+      "</div></div>";
+  }
+
   function renderToday() {
     var dayKey = viewDay();
     var isToday = dayKey === todayKey();
@@ -2859,19 +3793,6 @@
     var actItems = activityOf(dayKey);
     var actBurn = activityKcal(dayKey);
 
-    // 今日頁那一行：本週還剩多少額度、今天建議吃多少（週預算制）
-    function weekNote() {
-      var wb = weekBudget(todayKey());
-      if (!wb.logged) return "";
-      var ahead = wb.diff > wb.goal * 0.15;
-      return '<div class="weeknote">' +
-        '本週額度還剩 <b>' + fmt(Math.max(0, wb.left)) + " kcal</b>（還有 " + wb.daysLeft + " 天）" +
-        (ahead ? '· 已超前 <b class="hi">' + fmt(wb.diff) + " kcal</b>"
-          : (Math.abs(wb.diff) <= wb.goal * 0.15 ? "· 進度正常" : "")) +
-        '<span class="wk-more"><a href="#/stats">看本週額度 →</a></span>' +
-      "</div>";
-    }
-
     // 今日收支：只算「吃 vs 目標」，運動另外列（依你的要求，運動不併進每日目標）
     function balanceHtml() {
       if (!t.kcal && !actBurn) return "";
@@ -2899,7 +3820,15 @@
 
     var mealsHtml = MEALS.map(function (m) {
       var items = list.filter(function (e) { return e.meal === m.k; });
-      if (!items.length) return "";
+      if (!items.length) {
+        // 今天空著的餐也列出來，一眼看出哪一餐還沒記（還沒到那個時段就不列，免得早上就在催晚餐）
+        if (!isToday || !mealStarted(m.k)) return "";
+        return '<div class="meal meal-empty">' +
+          '<div class="meal-head"><span>' + m.label + "</span>" +
+            '<span class="meal-head-right"><span class="meal-none">還沒記</span>' +
+            '<button class="mini-btn" data-add-meal="' + m.k + '" title="到搜尋頁，加入時直接記到' + m.label +
+              '">＋ 加</button></span></div></div>';
+      }
       var sub = totalsOf(items);
       var yItems = yesterday.filter(function (e) { return e.meal === m.k; });
       var copyBtn = yItems.length
@@ -2920,11 +3849,53 @@
                   : " · 蛋白 " + fmt(e.p, 1) + " · 脂肪 " + fmt(e.f, 1) + " · 碳水 " + fmt(e.c, 1)) + "</div>" +
             "</div>" +
             '<div class="entry-kcal">' + fmt(e.kcal) + "</div>" +
+            '<button class="icon-btn" data-edit="' + e.ts + '" aria-label="修改份量">✎</button>' +
             '<button class="icon-btn" data-del="' + e.ts + '" aria-label="刪除">✕</button>' +
           "</div>";
         }).join("") +
       "</div>";
     }).join("");
+
+    var exQuickHtml = "";
+
+    // 跟自己的平常比：目標是固定的，但「今天算多還是少」要看自己的基準
+    var avgNote = "";
+    if (isToday && t.kcal > 0) {
+      var s30 = 0, n30 = 0;
+      for (var ii = 1; ii <= 30; ii++) {
+        var kk = shiftKey(todayKey(), -ii);
+        var tt30 = totalsOf(entriesOf(kk));
+        if (tt30.kcal > 0) { s30 += tt30.kcal; n30++; }
+      }
+      if (n30 >= 3) {
+        var av30 = s30 / n30, d30 = t.kcal - av30;
+        avgNote = '<p class="hero-avg">你最近 ' + n30 + ' 天平均 ' + fmt(av30) + " kcal · 今天" +
+          (Math.abs(d30) < 50 ? "差不多" : (d30 > 0 ? "多了 " : "少了 ") + fmt(Math.abs(d30))) + "</p>";
+      }
+    }
+
+    // 四餐各吃掉多少：總量對不等於分配合理
+    var mealSplitHtml = (function () {
+      if (!list.length) return "";
+      var mc = { breakfast: 0, lunch: 0, dinner: 0, snack: 0 };
+      list.forEach(function (e) { if (mc[e.meal] != null) mc[e.meal] += Number(e.kcal) || 0; });
+      var colors = { breakfast: "#f0b24a", lunch: "#2f7fd4", dinner: "#0f7b5f", snack: "#b06fc9" };
+      var base = Math.max(g.kcal || 0, t.kcal || 0) || 1;
+      var segs = MEALS.map(function (m) {
+        return { k: m.k, label: m.label, v: mc[m.k] || 0 };
+      });
+      return '<div class="meal-split">' +
+        '<div class="ms-bar">' + segs.map(function (x) {
+          if (!x.v) return "";
+          return '<i style="width:' + (x.v / base * 100).toFixed(2) + "%;background:" + colors[x.k] +
+            '" title="' + x.label + " " + fmt(x.v) + ' kcal"></i>';
+        }).join("") + "</div>" +
+        '<div class="ms-legend">' + segs.map(function (x) {
+          return '<span class="' + (x.v ? "" : "off") + '"><b style="background:' + colors[x.k] + '"></b>' +
+            x.label + " " + (x.v ? fmt(x.v) : "0") + "</span>";
+        }).join("") + "</div>" +
+      "</div>";
+    })();
 
     view.innerHTML =
       backupBarHtml() +
@@ -2938,11 +3909,14 @@
         '<button class="day-nav" id="day-next" aria-label="後一天"' + (isToday ? " disabled" : "") + ">›</button>" +
         (isToday ? "" : '<button class="mini-btn" id="day-today">回到今天</button>') +
       "</div>" +
+      (isToday ? visitNoteHtml() : "") +
       '<div class="card hero">' +
         '<div class="hero-kcal">' + fmt(t.kcal) + "<span>kcal</span></div>" +
         '<div class="hero-sub">目標 ' + fmt(g.kcal) + " kcal · " + (t.kcal > g.kcal ? "超出 " + fmt(t.kcal - g.kcal) + " kcal" : "還可以吃 " + fmt(left) + " kcal") + "</div>" +
+        avgNote +
         (streak > 1 ? '<div class="streak">🔥 已連續記錄 ' + streak + " 天</div>" : "") +
         '<div class="progress"><i style="width:' + pct + "%;background:" + (t.kcal > g.kcal ? "#d98324" : "#0f7b5f") + '"></i></div>' +
+        mealSplitHtml +
         '<div class="macros">' +
           macro("蛋白質", t.protein, g.protein, "#2f7fd4") +
           macro("脂肪", t.fat, g.fat, "#b06fc9") +
@@ -2951,9 +3925,11 @@
         "</div>" +
         (sugarNote(t) || "") +
         balanceHtml() +
-        weekNote() +
+        lowNoteHtml(dayKey, isToday, t, g) +
       "</div>" +
-      (list.length ? "" :
+      tagRowHtml(dayKey) +
+      (state.quickFill === dayKey ? quickFillCardHtml(dayKey) : "") +
+      (list.length || (state.quickFill === dayKey && quickFillItems().length) ? "" :
         '<div class="empty"><b>' + (isToday ? "今天" : "這一天") + '還沒有紀錄</b>' +
         (isToday ? "到「搜尋」找食物，加入早餐或午餐吧。" : "可以到「搜尋」找食物補記當時吃了什麼。") +
         '<br><br><a class="btn" href="#/search" style="text-decoration:none">去找食物</a></div>') +
@@ -2990,36 +3966,66 @@
         "</div>";
       })() +
       mealsHtml +
+      protGapCard(t, g, isToday) +
       (function () {
         if (!list.length) return "";
-        var sug = eatingSuggestions(t, g, 4);
+        // 只有「今天」才依現在時段挑；補記過去日期時不分時段
+        var sug = eatingSuggestions(t, g, 4, isToday ? mealNowHour() : null, state.suggTurn || 0);
         if (!sug.list.length) {
           if (sug.left < 0) return '<div class="card sugg"><p class="card-title">今天已經超過目標</p>' +
             '<p class="card-sub">超出 ' + fmt(-sug.left) + " kcal。想吃東西的話，先喝水或選無糖茶，" +
             "明天再從均衡的一餐開始就好。</p></div>";
           return "";
         }
-        var head = "還可以吃 " + fmt(sug.left) + " kcal" +
-          (sug.pGap >= 15 ? "、蛋白質還差 " + fmt(sug.pGap) + " g" : "、蛋白質差不多夠了");
+        // 額度不到 350 kcal 時，這裡只是在補一個小東西，不該再湊「一餐」
+        var tail = sug.left < 350;
+        var head = tail
+          ? "只剩 " + fmt(sug.left) + " kcal，大概夠補一份點心" +
+            (sug.pGap >= 15 ? "（蛋白質還差 " + fmt(sug.pGap) + " g）" : "")
+          : "還可以吃 " + fmt(sug.left) + " kcal" +
+            (sug.pGap >= 15 ? "、蛋白質還差 " + fmt(sug.pGap) + " g" : "、蛋白質差不多夠了");
         var sumK = sug.list.reduce(function (a, d) { return a + (Number(d.kcal) || 0); }, 0);
+        // 一次湊成「這一餐」：從推薦裡累加到吃得下為止（不超過還可吃的 92%，最多 3 道）
+        var combo = sug.combo || [], comboK = sug.comboK || 0;
+        var nowMealK = mealNowHour();
         return '<div class="card sugg">' +
-          '<p class="card-title">還能吃什麼</p>' +
-          '<p class="card-sub">' + esc(head) + " · 依這個缺口挑的，點一下直接加入</p>" +
+          '<p class="card-title">還能吃什麼' +
+            (sug.remembered ? '<span class="badge soft">上次也這樣吃</span>'
+              : sug.mealKey ? '<span class="badge soft">現在是' + mealLabel(sug.mealKey) + '</span>' : "") + "</p>" +
+          '<p class="card-sub">' + esc(head) + (tail
+            ? " · 點一道直接加入就好，不用硬湊一餐"
+            : " · 依這個缺口與時段挑的，點一道就開加入視窗") + "</p>" +
           '<div class="sugg-list">' +
             sug.list.map(function (d) {
               return '<button class="sugg-row" data-sugg-did="' + d.numId + '">' +
                 '<span class="sugg-main">' +
-                  '<span class="sugg-name">' + esc(d.name) + dishBadge(d) + "</span>" +
+                  '<span class="sugg-name">' + esc(d.name) + "</span>" +
                   '<span class="sugg-sub">' + esc(String(d.cat || "")) + " · " +
-                    esc(d.serving || "1 份") + " · 蛋白 " + fmt(d.p, 1) + " g</span>" +
+                    esc(d.serving || "1 份") + " · 蛋白 " + fmt(d.p, 1) + " g · " +
+                    esc(dishSrcShort(d)) + "</span>" +
                 "</span>" +
                 '<span class="sugg-kcal">' + fmt(d.kcal) + "<small>kcal</small></span>" +
               "</button>";
             }).join("") +
           "</div>" +
-          '<p class="small" style="margin-top:8px">這幾道合計 ' + fmt(sumK) + " kcal，還剩 " +
-            fmt(Math.max(0, sug.left - sumK)) + " kcal 可再挑；一份的熱量都算進剩餘額度，" +
-            "加入後份量可再調。</p>" +
+          (combo.length >= 2 && !tail
+            ? '<button class="combo-btn" data-eat-combo="' +
+                combo.map(function (d) { return d.numId; }).join(",") + '" data-eat-meal="' +
+                (sug.mealKey || nowMealK) + '">這一餐就這樣吃（' + combo.length + " 道 · " +
+                fmt(comboK) + " kcal）</button>" +
+              '<p class="combo-names">' + combo.map(function (d) { return esc(d.name); }).join(" ＋ ") + "</p>" : "") +
+          '<button class="link-btn shuffle-btn" data-eat-shuffle="1">換一批</button>' +
+          '<p class="small" style="margin-top:8px">' +
+            (sug.remembered ? "這是上次同一餐吃的那組，不想要就按「換一批」。 " : "") +
+            (tail
+              ? "這個額度大約就是一份的量；想再加就點上面任一道。"
+              : (combo.length && combo.length === sug.list.length
+                ? "按鈕會把這 " + combo.length + " 道一次加進" + mealLabel(sug.mealKey || nowMealK) +
+                  "（合計 " + fmt(comboK) + " kcal）；想改哪一道就單獨點它。"
+                : "上面 " + sug.list.length + " 道合計 " + fmt(sumK) + " kcal、還可吃 " + fmt(sug.left) +
+                  " kcal；按鈕只加吃得下的 " + combo.length + " 道，想自己配就一道一道點。") +
+              "份量加入後都能再調。") +
+            "</p>" +
         "</div>";
       })() +
       (function () {
@@ -3103,43 +4109,147 @@
             (Math.abs(left) < 0.05 ? "達成了" : "還差 " + fmt(Math.abs(left), 1) + " kg") + "</p>";
         })() +
       "</div>" +
-      // 運動：238 種運動庫＋情境組合（依體重與 MET 估算）
+      // 運動：今日頁除了摘要，直接給「最近常做的幾種」一鍵記
+      (function () {
+        var by = {}, lastMin = {};
+        for (var bi = 0; bi < 14; bi++) {
+          var bk = shiftKey(todayKey(), -bi);
+          (state.activity[bk] || []).forEach(function (a) {
+            by[a.type] = (by[a.type] || 0) + 1;
+            if (lastMin[a.type] == null) lastMin[a.type] = Number(a.min) || 30;
+          });
+        }
+        var types = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }).slice(0, 3);
+        if (!types.length) return "";
+        exQuickHtml = '<div class="ex-quick">' + types.map(function (t) {
+          // 去掉括號裡的補充（「快走（5.6 km/h）」→「快走」），不然 chip 太寬排不並排
+          var lb = exLabel(t).replace(/（[^）]*）/g, "").replace(/\([^)]*\)/g, "").trim() || exLabel(t);
+          var mm = lastMin[t] || 30;
+          return '<button class="ex-chip" data-ex-quick="' + esc(t) + '" data-ex-qmin="' + mm + '" title="' + esc(exLabel(t)) + '">' +
+            esc(lb) + '<small>' + fmt(mm) + " 分</small></button>";
+        }).join("") + "</div>" +
+          '<p class="small" style="margin-top:6px">最近 14 天最常做的運動，點一下就用上次的分鐘數記；其他都在「運動」頁。</p>';
+        return "";
+      })() +
+      // 運動：今日頁只放摘要與入口，詳細內容在「運動」頁
       '<div class="card" id="ex-card">' +
         '<p class="card-title">運動</p>' +
         '<div class="water-top">' +
           '<div class="water-num">' + fmt(actBurn) + "<span>kcal</span></div>" +
           '<div class="water-side">' + (isToday ? "今天" : "這天") + "消耗<br>" +
-            (actItems.length ? actItems.length + " 筆紀錄" : "還沒記錄") + "</div>" +
+            (actItems.length
+              ? actItems.length + " 筆 · " + fmt(actItems.reduce(function (a, x) { return a + (Number(x.min) || 0); }, 0)) + " 分鐘"
+              : "還沒記錄") + "</div>" +
         "</div>" +
         exWeekBar() +
+        exQuickHtml +
         (actItems.length
-          ? '<div class="act-list">' + actItems.map(function (a) {
-              return '<div class="act-item"><span>' + esc(exLabel(a.type)) + " · " + fmt(a.min) + " 分鐘</span>" +
-                '<span class="act-kcal">' + fmt(a.kcal) + " kcal</span>" +
-                '<button class="icon-btn" data-act-del="' + a.ts + '" aria-label="刪除">✕</button></div>';
+          ? '<div class="act-list">' + actItems.slice(-3).map(function (a) {
+              return '<div class="act-item"><span>' + esc(exLabel(a.type)) +
+                (/分鐘$/.test(exLabel(a.type)) ? "" : " · " + fmt(a.min) + " 分鐘") + "</span>" +
+                '<span class="act-kcal">' + fmt(a.kcal) + " kcal</span></div>";
             }).join("") + "</div>"
           : "") +
-        '<div class="ex-planblock">' +
-          '<p class="card-title">今天做什麼</p>' +
-          exModeRow("ex-goal", "目標", EX_GOALS, state.profile.exGoal) +
-          exModeRow("ex-time", "時間", EX_TIMES, state.profile.exTime) +
-          exModeRow("ex-foot", "腳況", EX_FEETS, state.profile.exFoot) +
-          '<div id="ex-plans">' + exPlansHtml() + "</div>" +
-        "</div>" +
-        '<div class="ex-browse">' +
-          '<p class="card-title">自己挑</p>' +
-          '<div class="ex-search">🔎 <input id="ex-q" type="search" placeholder="搜尋運動：快走、啞鈴、趕豬、腳踝、坐姿" value="' +
-            esc(state.exQ) + '"></div>' +
-          '<div class="chips wrap ex-cats" id="ex-cats">' +
-            EX_CATS.map(function (c) {
-              return '<button class="chip" data-ex-cat="' + esc(c) + '" aria-pressed="' +
-                (c === state.exCat ? "true" : "false") + '">' + esc(c) + "</button>";
-            }).join("") + "</div>" +
-          '<div class="ex-list" id="ex-list">' + exListHtml() + "</div>" +
-        "</div>" +
-        '<p class="small" style="margin-top:8px">依體重與 MET 估算，實際消耗因強度、地形而異；運動不併入每日目標熱量，只在「統計」另列。</p>' +
+        '<a class="btn secondary ex-jump" href="#/ex">去運動頁記一組 →</a>' +
+        '<p class="small" style="margin-top:8px">238 種運動與情境組合都在「運動」頁；運動不併入每日目標熱量，只在統計另列。</p>' +
       "</div>";
     // 日期切換：可以回顧／補記過去幾天（不開放未來）
+    // 快填：餐別、加入、取消
+    view.querySelectorAll("[data-qf-meal]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        state.qfMeal = b.getAttribute("data-qf-meal");
+        render();
+      });
+    });
+    var qfCancel = view.querySelector("[data-qf-cancel]");
+    if (qfCancel) qfCancel.addEventListener("click", function () {
+      var back = state.quickFillFrom;
+      state.quickFill = null;
+      state.quickFillFrom = null;
+      if (back && back !== "#/today") { location.hash = back; } else { render(); }
+      toast("好，先不補");
+    });
+    var qfAdd = view.querySelector("[data-qf-add]");
+    if (qfAdd) qfAdd.addEventListener("click", function () {
+      var items = quickFillItems();
+      var mealPre = state.qfMeal || "lunch";
+      var preNames = (qfPickMap()[mealPre] || []).filter(function (n) {
+        return items.some(function (d) { return d.name === n; });
+      });
+      var ordered = preNames.map(function (n) {
+        return items.filter(function (d) { return d.name === n; })[0];
+      }).concat(items.filter(function (d) { return preNames.indexOf(d.name) < 0; }));
+      var picked = [];
+      view.querySelectorAll("input[data-qf]").forEach(function (cb) {
+        if (cb.checked) picked.push(ordered[Number(cb.getAttribute("data-qf"))]);
+      });
+      picked = picked.filter(Boolean);
+      if (!picked.length) { toast("先勾幾樣那天吃的"); return; }
+      var meal = state.qfMeal || "lunch";   // 跟卡片預設一致
+      var sum = 0;
+      picked.forEach(function (d) {
+        var amount = d.unit === "serving" ? 1 : (Number(d.grams) || 100);
+        addDishEntry(d, amount, meal, dayKey);
+        sum += Number(d.kcal) || 0;
+      });
+      saveQfPick(meal, picked.map(function (d) { return d.name; }));
+      var back = state.quickFillFrom;
+      state.quickFill = null;
+      state.quickFillFrom = null;
+      if (back && back !== "#/today") { location.hash = back; } else { render(); }
+      var pAvg = statsPeriodAvg();
+      var leftMiss = missTraceLeft();
+      toast("已補記 " + picked.length + " 項到 " + mealLabel(meal) + " · " + fmt(sum) + " kcal" +
+        (pAvg ? " · 這期日均 " + fmt(pAvg) : "") +
+        " · " + (leftMiss ? "還有 " + leftMiss + " 天待補" : "這期有痕跡的都補完了"));
+    });
+    view.querySelectorAll("[data-ex-quick]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var t = b.getAttribute("data-ex-quick");
+        var mm = Number(b.getAttribute("data-ex-qmin")) || 30;
+        if (!currentBodyWeight()) { toast("先量一次體重或到設定填體重"); return; }
+        var kc = addActivity(t, mm, dayKey);
+        if (kc === null) { toast("資料不足，無法記錄"); return; }
+        render();
+        toast("已記 " + exLabel(t) + " " + fmt(mm) + " 分鐘 · " + fmt(kc) + " kcal");
+      });
+    });
+    view.querySelectorAll("[data-prot-add]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        addProtFix(Number(b.getAttribute("data-prot-add")));
+      });
+    });
+    if ($("#visit-print")) $("#visit-print").addEventListener("click", function () {
+      state.stats.period = "month";
+      state.autoPrint = true;
+      if (currentRoute() === "stats") render();
+      else location.hash = "#/stats";
+    });
+    if ($("#visit-ack")) $("#visit-ack").addEventListener("click", function () {
+      try { localStorage.setItem(VISITACK_KEY, state.profile.nextVisit || ""); } catch (e) {}
+      render();
+      toast("這次回診前不再提醒");
+    });
+    view.querySelectorAll("[data-add-meal]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        state.mealPreset = b.getAttribute("data-add-meal");
+        location.hash = "#/search";
+        toast("接下來加入的會記到「" + mealLabel(state.mealPreset) + "」");
+      });
+    });
+    view.querySelectorAll("[data-tag]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var tg = b.getAttribute("data-tag");
+        toggleTag(viewDay(), tg);
+        render();
+        toast(hasTag(viewDay(), tg) ? "記下了：" + tg : "已取消：" + tg);
+      });
+    });
+    if ($("#low-ok")) $("#low-ok").addEventListener("click", function () {
+      try { localStorage.setItem(LOWACK_KEY, todayKey()); } catch (e) {}
+      render();
+      toast("好，今天不提醒了");
+    });
     if ($("#day-prev")) $("#day-prev").addEventListener("click", function () {
       state.day = shiftKey(viewDay(), -1);
       render();
@@ -3164,9 +4274,24 @@
 
     view.querySelectorAll("[data-del]").forEach(function (b) {
       b.addEventListener("click", function () {
-        removeEntry(Number(b.getAttribute("data-del")));
+        var ts = Number(b.getAttribute("data-del"));
+        var gone = state.entries.filter(function (e) { return e.ts === ts; })[0];
+        if (!gone) return;
+        var at = state.entries.indexOf(gone);
+        removeEntry(ts);
         render();
-        toast("已刪除");
+        toastAction("已刪除：" + displayName(gone.name), "復原", function () {
+          state.entries.splice(at, 0, gone);
+          saveEntries();
+          render();
+          toast("已收回這一筆");
+        });
+      });
+    });
+    // 改：份量與餐別就地調整，熱量與三大營養素按比例重算
+    view.querySelectorAll("[data-edit]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        openEditEntry(Number(b.getAttribute("data-edit")));
       });
     });
 
@@ -3192,92 +4317,6 @@
       });
     });
 
-    // 運動：情境切換、整組加入、單筆加入（事件用委派，局部重繪不會掉）
-    var exCard = $("#ex-card");
-    if (exCard) {
-      var needWeight = function () {
-        if (currentBodyWeight()) return true;
-        toast("先量一次體重或到設定填體重");
-        return false;
-      };
-      var addOne = function (type, min) {
-        if (!(min > 0)) { toast("請輸入分鐘數"); return false; }
-        if (!needWeight()) return false;
-        var kcal = addActivity(type, min, dayKey);
-        if (kcal === null) { toast("資料不足，無法記錄"); return false; }
-        return kcal;
-      };
-      exCard.addEventListener("click", function (e) {
-        var modeBtn = e.target.closest("[data-ex-mode]");
-        if (modeBtn) {
-          var kind = modeBtn.getAttribute("data-ex-mode");
-          var val = modeBtn.getAttribute("data-ex-val");
-          if (kind === "ex-goal") state.profile.exGoal = val;
-          if (kind === "ex-time") state.profile.exTime = val;
-          if (kind === "ex-foot") state.profile.exFoot = val;
-          saveProfile();
-          Array.prototype.forEach.call(modeBtn.parentNode.querySelectorAll("[data-ex-val]"), function (b) {
-            b.setAttribute("aria-pressed", String(b.getAttribute("data-ex-val") === val));
-          });
-          $("#ex-plans").innerHTML = exPlansHtml();
-          return;
-        }
-        var packBtn = e.target.closest("[data-ex-pack]");
-        if (packBtn) {
-          var packs = exPacks();
-          var pk = packs[Number(packBtn.getAttribute("data-ex-pack"))];
-          if (!pk || !needWeight()) return;
-          var total = 0;
-          pk.items.forEach(function (it) {
-            var k = addActivity(it[0], it[1], dayKey);
-            total += Number(k) || 0;
-          });
-          render();
-          toast("已加入「" + pk.t + "」： " + fmt(pk.min) + " 分鐘 · " + fmt(total) + " kcal");
-          return;
-        }
-        var addBtn = e.target.closest("[data-ex-add]");
-        if (addBtn) {
-          var type = addBtn.getAttribute("data-ex-add");
-          var input = exCard.querySelector('[data-ex-min="' + type + '"]');
-          var min = input && input.value ? Number(input.value) : 10;
-          if (!(min > 0)) { toast("分鐘數要大於 0"); return; }
-          var kcal = addOne(type, min);
-          if (kcal) { render(); toast("已記 " + esc(exLabel(type)) + " " + min + " 分鐘 · " + fmt(kcal) + " kcal"); }
-          return;
-        }
-        var catBtn = e.target.closest("[data-ex-cat]");
-        if (catBtn) {
-          state.exCat = catBtn.getAttribute("data-ex-cat");
-          Array.prototype.forEach.call($("#ex-cats").querySelectorAll("[data-ex-cat]"), function (b) {
-            b.setAttribute("aria-pressed", String(b.getAttribute("data-ex-cat") === state.exCat));
-          });
-          $("#ex-list").innerHTML = exListHtml();
-          return;
-        }
-      });
-      var renderExList = function () { var box = $("#ex-list"); if (box) box.innerHTML = exListHtml(); };
-      var qEl = $("#ex-q");
-      if (qEl) {
-        qEl.addEventListener("input", function () {
-          state.exQ = qEl.value;
-          clearTimeout(qEl._t);
-          qEl._t = setTimeout(function () {
-            renderExList();
-            var next = $("#ex-q");
-            if (next) { next.focus(); try { next.setSelectionRange(next.value.length, next.value.length); } catch (err) {} }
-          }, 150);
-        });
-      }
-      var minEls = exCard.querySelectorAll("[data-ex-min]");
-      Array.prototype.forEach.call(minEls, function (el) {
-        el.addEventListener("keydown", function (ev) {
-          if (ev.key !== "Enter") return;
-          var btn = exCard.querySelector('[data-ex-add="' + el.getAttribute("data-ex-min") + '"]');
-          if (btn) btn.click();
-        });
-      });
-    }
     view.querySelectorAll("[data-act-del]").forEach(function (b) {
       b.addEventListener("click", function () {
         removeActivity(dayKey, Number(b.getAttribute("data-act-del")));
@@ -3357,6 +4396,34 @@
       });
     });
 
+    // 還能吃什麼：換一批（同樣缺口換一組菜）
+    view.querySelectorAll("[data-eat-shuffle]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        state.suggTurn = ((state.suggTurn || 0) + 1) % 4;
+        render();
+      });
+    });
+
+    // 還能吃什麼：一次把整組加進這一餐
+    view.querySelectorAll("[data-eat-combo]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var meal = b.getAttribute("data-eat-meal") || mealNowHour();
+        var ids = String(b.getAttribute("data-eat-combo") || "").split(",");
+        var sum = 0, cnt = 0;
+        ids.forEach(function (id) {
+          var d = dishByNumId(Number(id));
+          if (!d) return;
+          addDishEntry(d, d.unit === "serving" ? 1 : (Number(d.grams) || 100), meal, dayKey);
+          sum += Number(d.kcal) || 0;
+          cnt++;
+        });
+        if (!cnt) { toast("沒有可加入的品項"); return; }
+        pushEatLog(meal, ids.map(Number), sum);
+        render();
+        toast("已加入" + mealLabel(meal) + " " + cnt + " 道 · " + fmt(sum) + " kcal · " + restTail(dayKey));
+      });
+    });
+
     // 還能吃什麼：點一下開加入視窗（預設 100 g）
     view.querySelectorAll("[data-sugg-did]").forEach(function (b) {
       b.addEventListener("click", function () {
@@ -3370,6 +4437,325 @@
       b.addEventListener("click", function () {
         var x = (state.freqList || [])[Number(b.getAttribute("data-freq"))];
         if (x) openSheet(x.f, { grams: x.grams, meal: x.meal });
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------- 畫面：運動（獨立頁）
+  function exHeroHtml(dayKey, isToday) {
+    var actItems = (state.activity[dayKey] || []).slice();
+    var actMin = actItems.reduce(function (a, x) { return a + (Number(x.min) || 0); }, 0);
+    var actBurn = actItems.reduce(function (a, x) { return a + (Number(x.kcal) || 0); }, 0);
+    var hasW = !!currentBodyWeight();
+    return '<div class="card ex-hero">' +
+      '<div class="ex-hero-num">' + fmt(actBurn) + '<span>kcal</span></div>' +
+      '<div class="ex-hero-sub">' + (isToday ? "今天" : "這天") + "動了 " + fmt(actMin) + " 分鐘 · " + actItems.length + " 筆" +
+        (hasW ? "" : " · 先填體重才畫得出熱量") + "</div>" +
+      exWeekBar() +
+      (actItems.length
+        ? '<div class="act-list">' + actItems.map(function (a) {
+            return '<div class="act-item"><span>' + esc(exLabel(a.type)) +
+              (/分鐘$/.test(exLabel(a.type)) ? "" : " · " + fmt(a.min) + " 分鐘") + "</span>" +
+              '<span class="act-kcal">' + fmt(a.kcal) + " kcal</span>" +
+              '<button class="icon-btn" data-act-del="' + a.ts + '" aria-label="刪除">✕</button></div>';
+          }).join("") + "</div>"
+        : '<p class="ex-empty">' + (isToday ? "今天還沒記。下面挑一組按「加入今天」就好。" : "這天沒有運動紀錄。") + "</p>") +
+    "</div>";
+  }
+  function exDaysHtml(dayKey) {
+    var list = [];
+    for (var i = 6; i >= 0; i--) {
+      var k = shiftKey(dayKey, -i);
+      var m = (state.activity[k] || []).reduce(function (a, x) { return a + (Number(x.min) || 0); }, 0);
+      list.push({ k: k, min: m });
+    }
+    var max = Math.max.apply(null, list.map(function (d) { return d.min; }).concat([30]));
+    var total = list.reduce(function (a, d) { return a + d.min; }, 0);
+    var days = list.filter(function (d) { return d.min > 0; }).length;
+    return '<div class="card">' +
+      '<p class="card-title">最近 7 天</p>' +
+      '<div class="ex-days">' + list.map(function (d) {
+        var h = Math.min(100, d.min / max * 100);
+        return '<div class="ex-day' + (d.min ? " on" : "") + '">' +
+          '<span class="ex-day-bar"><i style="height:' + (d.min ? Math.max(8, Math.round(h)) : 2) + '%"></i></span>' +
+          '<span class="ex-day-min">' + (d.min ? fmt(d.min) : "·") + "</span>" +
+          '<span class="ex-day-lb">' + d.k.slice(5).replace("-", "/") + "</span>" +
+        "</div>";
+      }).join("") + "</div>" +
+      '<p class="small" style="margin-top:8px">7 天共 ' + fmt(total) + " 分鐘、" + days + " 天有動" +
+        (total >= 150 ? "（達到每週 150 分鐘）" : "；還差 " + fmt(Math.max(0, 150 - total)) + " 分鐘到 150") + "。</p>" +
+    "</div>";
+  }
+  // 本週／往前幾週的範圍（週一起算；本週只到今天）
+  function exWeekRange(off) {
+    off = Math.max(0, Math.min(52, Number(off) || 0));
+    var today = todayKey();
+    var monThis = keyOf(startOfWeek(new Date(today + "T00:00:00")));
+    var from = shiftKey(monThis, -7 * off);
+    var to = shiftKey(from, 6);
+    if (to > today) to = today;
+    return { from: from, to: to, off: off };
+  }
+  // 逐筆紀錄：可往前翻週，一列一筆，可跳日、改分鐘、刪除
+  function exWeekListHtml() {
+    var w = exWeekRange(state.wkOff || 0);
+    var rows = [];
+    Object.keys(state.activity).forEach(function (k) {
+      if (k < w.from || k > w.to) return;
+      (state.activity[k] || []).slice().sort(function (a, b) { return a.ts - b.ts; }).forEach(function (a) {
+        rows.push({ k: k, a: a });
+      });
+    });
+    rows.sort(function (x, y) { return x.k === y.k ? x.a.ts - y.a.ts : (x.k < y.k ? 1 : -1); });
+    var totalMin = rows.reduce(function (t, r) { return t + (Number(r.a.min) || 0); }, 0);
+    var totalKcal = rows.reduce(function (t, r) { return t + (Number(r.a.kcal) || 0); }, 0);
+    var range = w.from.slice(5).replace("-", "/") + " – " + w.to.slice(5).replace("-", "/");
+    var title = w.off === 0 ? "本週紀錄" : (w.off === 1 ? "上週紀錄" : w.off + " 週前紀錄");
+    var goal = totalMin >= 150
+      ? '<span class="wk-badge ok">達標 150 分鐘</span>'
+      : '<span class="wk-badge">差 ' + fmt(150 - totalMin) + " 分鐘到 150</span>";
+    var nav = '<div class="wk-nav">' +
+      '<button class="wk-btn" data-wk-prev="1" aria-label="往前一週">‹</button>' +
+      '<button class="wk-btn" data-wk-next="1" aria-label="往後一週"' + (w.off === 0 ? " disabled" : "") + ">›</button>" +
+    "</div>";
+    var head = '<div class="wk-head"><div><p class="card-title">' + title + " " + goal + "</p>" +
+      '<p class="card-sub">' + range + (w.off === 0 && w.to === todayKey() ? "（到現在）" : "") +
+        " · " + rows.length + " 筆 · " + fmt(totalMin) + " 分鐘 · " + fmt(totalKcal) +
+        " kcal；點日期跳到那天、✎ 改分鐘</p></div>" + nav + "</div>";
+    if (!rows.length) {
+      return '<div class="card" id="ex-week">' + head +
+        '<p class="ex-empty">這一週' + (w.off === 0 ? "還沒有" : "沒有") + "運動紀錄。</p></div>";
+    }
+    var edit = state.editAct;
+    var body = rows.map(function (r) {
+      var k = r.k, a = r.a;
+      var d = new Date(k + "T00:00:00");
+      var dl = k.slice(5).replace("-", "/") + " 週" + WD[d.getDay()];
+      var nm = exLabel(a.type).replace(/（[^）]*）/g, "").replace(/\([^)]*\)/g, "").trim() || exLabel(a.type);
+      var editing = edit && edit.k === k && edit.ts === a.ts;
+      if (editing) {
+        return '<div class="wl-row wl-editing">' +
+          '<div class="wl-main"><div class="wl-t">' + esc(nm) + '</div>' +
+            '<div class="wl-s">' + esc(dl) + '</div></div>' +
+          '<input class="wl-input" type="number" inputmode="numeric" min="1" step="5" value="' + fmt(a.min) +
+            '" data-act-min="1" aria-label="分鐘數" />' +
+          '<button class="mini-btn" data-act-save="1">存</button>' +
+          '<button class="icon-btn" data-act-cancel="1" aria-label="取消">✕</button>' +
+        "</div>";
+      }
+      return '<div class="wl-row">' +
+        '<div class="wl-main">' +
+          '<div class="wl-t">' + esc(nm) + '<span class="wl-k">' + fmt(a.kcal) + ' kcal</span></div>' +
+          '<div class="wl-s"><button class="wl-day" data-act-day="' + k + '">' + esc(dl) + "</button>" +
+            " · " + fmt(a.min) + " 分鐘</div>" +
+        "</div>" +
+        '<button class="icon-btn" data-act-edit="' + k + ":" + a.ts + '" aria-label="改分鐘">✎</button>' +
+        '<button class="icon-btn" data-act-delw="' + k + ":" + a.ts + '" aria-label="刪除">✕</button>' +
+      "</div>";
+    }).join("");
+    return '<div class="card" id="ex-week">' + head + '<div class="wl-list">' + body + "</div>" +
+      '<p class="small" style="margin-top:8px">改分鐘會依體重與 MET 重算熱量；刪掉就從' +
+        (w.off === 0 ? "這" : "那一") + "週的 150 分鐘一起扣。用右上 ‹ › 可以往前翻週。</p>" +
+    "</div>";
+  }
+  function renderEx() {
+    var dayKey = viewDay(), isToday = dayKey === todayKey();
+    view.innerHTML =
+      '<div id="ex-page">' +
+        '<div class="daybar">' +
+          '<button class="day-nav" id="ex-day-prev" aria-label="前一天">‹</button>' +
+          '<div class="day-mid">' +
+            '<div class="day-main">' + (isToday ? "今天" : dayLabel(dayKey)) + "</div>" +
+            '<div class="day-sub">' + (isToday ? dayLabel(dayKey) : "回顧模式 · 可以補記或刪除") + "</div>" +
+            '<input type="date" id="ex-day-pick" class="day-pick" value="' + dayKey + '" max="' + todayKey() + '" aria-label="選日期" />' +
+          "</div>" +
+          '<button class="day-nav" id="ex-day-next" aria-label="後一天"' + (isToday ? " disabled" : "") + ">›</button>" +
+          (isToday ? "" : '<button class="mini-btn" id="ex-day-today">回到今天</button>') +
+        "</div>" +
+        exHeroHtml(dayKey, isToday) +
+        exDaysHtml(dayKey) +
+        exWeekListHtml() +
+        '<div class="card">' +
+          '<p class="card-title">' + (isToday ? "今天做什麼" : "那天可做什麼") + "</p>" +
+          '<p class="card-sub">先選目標、時間與腳的狀況，下面兩組直接按「加入」整組記進去</p>' +
+          exModeRow("ex-goal", "目標", EX_GOALS, state.profile.exGoal) +
+          exModeRow("ex-time", "時間", EX_TIMES, state.profile.exTime) +
+          exModeRow("ex-foot", "腳況", EX_FEETS, state.profile.exFoot) +
+          '<div id="ex-plans">' + exPlansHtml() + "</div>" +
+        "</div>" +
+        '<div class="card ex-browse">' +
+          '<p class="card-title">自己挑</p>' +
+          '<p class="card-sub">238 種運動，填分鐘按「＋」就記一筆</p>' +
+          '<div class="ex-search">🔎 <input id="ex-q" type="search" placeholder="搜尋運動：快走、啞鈴、趕豬、腳踝、坐姿" value="' +
+            esc(state.exQ) + '"></div>' +
+          '<div class="chips wrap ex-cats" id="ex-cats">' +
+            EX_CATS.map(function (c) {
+              return '<button class="chip" data-ex-cat="' + esc(c) + '" aria-pressed="' +
+                (c === state.exCat ? "true" : "false") + '">' + esc(c) + "</button>";
+            }).join("") + "</div>" +
+          '<div class="ex-list" id="ex-list">' + exListHtml() + "</div>" +
+        "</div>" +
+        '<p class="small" style="margin:4px 0 28px">熱量依體重與 MET 估算（kcal = MET × 3.5 × 體重 ÷ 200 × 分鐘），實際消耗因強度、地形而異。運動與飲食分開看，不併入每日目標熱量。</p>' +
+      "</div>";
+    bindEx(dayKey);
+  }
+  function bindEx(dayKey) {
+    var page = $("#ex-page");
+    if (!page) return;
+    var needWeight = function () {
+      if (currentBodyWeight()) return true;
+      toast("先量一次體重或到設定填體重");
+      return false;
+    };
+    var jumpDay = function (k) {
+      state.day = (k >= todayKey() ? null : k);
+      render();
+    };
+    if ($("#ex-day-prev")) $("#ex-day-prev").addEventListener("click", function () { jumpDay(shiftKey(viewDay(), -1)); });
+    if ($("#ex-day-next")) $("#ex-day-next").addEventListener("click", function () {
+      var next = shiftKey(viewDay(), 1);
+      if (next > todayKey()) return;
+      jumpDay(next);
+    });
+    if ($("#ex-day-today")) $("#ex-day-today").addEventListener("click", function () { jumpDay(todayKey()); });
+    if ($("#ex-day-pick")) $("#ex-day-pick").addEventListener("change", function () {
+      var v = this.value;
+      if (!v) return;
+      if (v > todayKey()) { toast("還沒到的日子不能記"); return; }
+      jumpDay(v);
+    });
+
+    page.addEventListener("click", function (e) {
+      var modeBtn = e.target.closest("[data-ex-mode]");
+      if (modeBtn) {
+        var kind = modeBtn.getAttribute("data-ex-mode");
+        var val = modeBtn.getAttribute("data-ex-val");
+        if (kind === "ex-goal") state.profile.exGoal = val;
+        if (kind === "ex-time") state.profile.exTime = val;
+        if (kind === "ex-foot") state.profile.exFoot = val;
+        saveProfile();
+        Array.prototype.forEach.call(modeBtn.parentNode.querySelectorAll("[data-ex-val]"), function (b) {
+          b.setAttribute("aria-pressed", String(b.getAttribute("data-ex-val") === val));
+        });
+        $("#ex-plans").innerHTML = exPlansHtml();
+        return;
+      }
+      var catBtn = e.target.closest("[data-ex-cat]");
+      if (catBtn) {
+        state.exCat = catBtn.getAttribute("data-ex-cat");
+        Array.prototype.forEach.call($("#ex-cats").querySelectorAll("[data-ex-cat]"), function (b) {
+          b.setAttribute("aria-pressed", String(b.getAttribute("data-ex-cat") === state.exCat));
+        });
+        $("#ex-list").innerHTML = exListHtml();
+        return;
+      }
+      var packBtn = e.target.closest("[data-ex-pack]");
+      if (packBtn) {
+        var pk = exPacks()[Number(packBtn.getAttribute("data-ex-pack"))];
+        if (!pk || !needWeight()) return;
+        var total = 0;
+        pk.items.forEach(function (it) { total += Number(addActivity(it[0], it[1], dayKey)) || 0; });
+        render();
+        toast("已加入「" + pk.t + "」：" + fmt(pk.min) + " 分鐘 · " + fmt(total) + " kcal");
+        return;
+      }
+      var addBtn = e.target.closest("[data-ex-add]");
+      if (addBtn) {
+        var type = addBtn.getAttribute("data-ex-add");
+        var input = page.querySelector('[data-ex-min="' + type + '"]');
+        var min = input && input.value ? Number(input.value) : 10;
+        if (!(min > 0)) { toast("分鐘數要大於 0"); return; }
+        if (!needWeight()) return;
+        var kcal = addActivity(type, min, dayKey);
+        if (kcal === null) { toast("資料不足，無法記錄"); return; }
+        render();
+        toast("已記 " + exLabel(type) + " " + min + " 分鐘 · " + fmt(kcal) + " kcal");
+        return;
+      }
+      var wkPrev = e.target.closest("[data-wk-prev]");
+      if (wkPrev) {
+        state.wkOff = Math.min(52, (Number(state.wkOff) || 0) + 1);
+        state.editAct = null;
+        render();
+        return;
+      }
+      var wkNext = e.target.closest("[data-wk-next]");
+      if (wkNext) {
+        state.wkOff = Math.max(0, (Number(state.wkOff) || 0) - 1);
+        state.editAct = null;
+        render();
+        return;
+      }
+      var jumpBtn = e.target.closest("[data-act-day]");
+      if (jumpBtn) { jumpDay(jumpBtn.getAttribute("data-act-day")); return; }
+      var editBtn = e.target.closest("[data-act-edit]");
+      if (editBtn) {
+        var sp = editBtn.getAttribute("data-act-edit").split(":");
+        state.editAct = { k: sp[0], ts: Number(sp[1]) };
+        render();
+        var inp = $("#ex-week input[data-act-min]");
+        if (inp) { inp.focus(); try { inp.select(); } catch (err) {} }
+        return;
+      }
+      var saveBtn = e.target.closest("[data-act-save]");
+      if (saveBtn) {
+        var box = $("#ex-week");
+        var vi = box && box.querySelector("input[data-act-min]");
+        var mm2 = vi ? Number(vi.value) : 0;
+        if (!(mm2 > 0)) { toast("分鐘數要大於 0"); return; }
+        var ed = state.editAct;
+        if (!ed) return;
+        var kc2 = updateActivityMin(ed.k, ed.ts, mm2);
+        state.editAct = null;
+        render();
+        toast(kc2 === null ? "資料不足，無法重算" : "已改成 " + fmt(Math.round(mm2)) + " 分鐘 · " + fmt(kc2) + " kcal");
+        return;
+      }
+      var cancelBtn = e.target.closest("[data-act-cancel]");
+      if (cancelBtn) { state.editAct = null; render(); return; }
+      var delwBtn = e.target.closest("[data-act-delw]");
+      if (delwBtn) {
+        var sw = delwBtn.getAttribute("data-act-delw").split(":");
+        removeActivity(sw[0], Number(sw[1]));
+        state.editAct = null;
+        render();
+        toast("已刪除運動紀錄");
+        return;
+      }
+      var delBtn = e.target.closest("[data-act-del]");
+      if (delBtn) {
+        removeActivity(dayKey, Number(delBtn.getAttribute("data-act-del")));
+        render();
+        toast("已刪除運動紀錄");
+        return;
+      }
+    });
+
+    var qEl = $("#ex-q");
+    if (qEl) {
+      qEl.addEventListener("input", function () {
+        state.exQ = qEl.value;
+        clearTimeout(qEl._t);
+        qEl._t = setTimeout(function () {
+          var box = $("#ex-list");
+          if (box) box.innerHTML = exListHtml();
+          var next = $("#ex-q");
+          if (next) { next.focus(); try { next.setSelectionRange(next.value.length, next.value.length); } catch (err) {} }
+        }, 150);
+      });
+    }
+    Array.prototype.forEach.call(page.querySelectorAll("#ex-week input[data-act-min]"), function (el) {
+      el.addEventListener("keydown", function (ev) {
+        if (ev.key !== "Enter") return;
+        var sv = $("#ex-week [data-act-save]");
+        if (sv) sv.click();
+      });
+    });
+    Array.prototype.forEach.call(page.querySelectorAll("[data-ex-min]"), function (el) {
+      el.addEventListener("keydown", function (ev) {
+        if (ev.key !== "Enter") return;
+        var btn = page.querySelector('[data-ex-add="' + el.getAttribute("data-ex-min") + '"]');
+        if (btn) btn.click();
       });
     });
   }
@@ -3409,35 +4795,6 @@
   function dayTotal(key) {
     return totalsOf(entriesOf(key));
   }
-  // 週額度：把「每日目標 × 7」當成一週預算，看現在超前或落後，換算今天建議吃多少
-  // 這樣週末聚餐、生日可以挪用，不必因為一天爆掉就整週放棄
-  function weekBudget(refKey) {
-    var ref = refKey || todayKey();
-    var p = String(ref).split("-");
-    var d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
-    var wd = (d.getDay() + 6) % 7;                       // 週一 = 0
-    var startKey = shiftKey(ref, -wd);
-    var goal = state.goals.kcal || 2000;
-    var used = 0, logged = 0;
-    for (var i = 0; i < 7; i++) {
-      var k = shiftKey(startKey, i);
-      var t = dayTotal(k);
-      if (t.kcal > 0) { used += t.kcal; logged++; }
-    }
-    var daysGone = wd + 1;                                // 含今天
-    var expect = goal * daysGone;
-    var left = goal * 7 - used;
-    var daysLeft = 7 - daysGone + 1;                      // 含今天
-    return {
-      ref: ref, startKey: startKey, endKey: shiftKey(startKey, 6),
-      goal: goal, wkGoal: goal * 7, used: used, logged: logged,
-      daysGone: daysGone, daysLeft: daysLeft,
-      expect: expect, diff: used - expect,                 // 正＝超前（吃多了）
-      left: left, perDay: Math.max(0, Math.round(left / daysLeft / 10) * 10),
-      isCurrent: ref === todayKey()
-    };
-  }
-
   function statsRange(st) {
     var now = new Date();
     if (st.period === "month") {
@@ -3490,7 +4847,15 @@
     var n = loggedDays.length;
     var onTarget = loggedDays.filter(function (d) { return Math.abs(d.kcal - goal) <= goal * 0.1; }).length;
     var over = loggedDays.filter(function (d) { return d.kcal > goal * 1.1; }).length;
+    // 超過 20% 才是真的「爆掉」：±10% 算正常波動，20% 以上一天就吃掉半公斤的赤字
+    var over20 = loggedDays.filter(function (d) { return d.kcal > goal * 1.2; }).length;
+    var sumOver20 = loggedDays.reduce(function (a, d) { return a + (d.kcal > goal * 1.2 ? d.kcal - goal : 0); }, 0);
     var best = loggedDays.slice().sort(function (a, b) { return b.kcal - a.kcal; })[0];
+    // 蛋白質達標天數：這是他最常落後的一項，熱量對了但蛋白不夠，減重會掉肌肉
+    var protGoal = Number((state.goals || {}).protein) || 0;
+    var protDays = protGoal ? loggedDays.filter(function (d) {
+      return (totalsOf(entriesOf(d.key)).protein || 0) >= protGoal * 0.9;
+    }).length : 0;
     var plotH = month ? 88 : 104;        // 長條可用高度（px）
 
     // 喝水／體重：吃同一份 days，所以週／月切換、前後翻頁都同步
@@ -3602,6 +4967,48 @@
       return { name: k, d: byName[k].kcal - (prevByName[k] || 0) };
     }).sort(function (a, b) { return b.d - a.d; })[0];
 
+    // ---- 月視圖：把這個月切成「每一週」，月只看總量會被幾天撐起來，分週才看得出哪週失控
+    var monthWeeks = [];
+    if (month) {
+      var wkMap = {};
+      days.forEach(function (d) {
+        var dt = new Date(d.key);
+        dt.setDate(dt.getDate() - ((dt.getDay() + 6) % 7));   // 週一為一週起
+        var w0 = todayKey(dt);
+        if (!wkMap[w0]) wkMap[w0] = [];
+        wkMap[w0].push(d);
+      });
+      monthWeeks = Object.keys(wkMap).sort().map(function (k) {
+        var g = wkMap[k];
+        var lg = g.filter(function (d) { return d.kcal > 0; });
+        var cal = g.reduce(function (a, d) { return a + d.kcal; }, 0);
+        var from = g[0].key, to = g[g.length - 1].key;
+        var outK = inRange.filter(function (e) { return e.dish && e.date >= from && e.date <= to; })
+          .reduce(function (a, e) { return a + (Number(e.kcal) || 0); }, 0);
+        return {
+          label: from.slice(5).replace("-", "/") + "–" + to.slice(5).replace("-", "/"),
+          n: lg.length, total: g.length, kcal: cal,
+          avg: lg.length ? cal / lg.length : 0,
+          protein: lg.length ? g.reduce(function (a, d) { return a + d.protein; }, 0) / lg.length : 0,
+          outPct: cal ? outK / cal * 100 : 0
+        };
+      });
+    }
+
+    // ---- 星期幾：同一個星期幾跨週平均，找出「週末爆吃」這種固定模式
+    var dowAgg = [0, 1, 2, 3, 4, 5, 6].map(function (i) {
+      return { i: i, n: 0, kcal: 0, p: 0, out: 0, w: 0 };
+    });
+    days.forEach(function (d) {
+      if (!d.kcal) return;
+      var a = dowAgg[new Date(d.key).getDay()];
+      a.n++; a.kcal += d.kcal; a.p += d.protein; a.w += waterOf(d.key);
+    });
+    inRange.forEach(function (e) {
+      if (!e.dish) return;
+      dowAgg[new Date(e.date).getDay()].out += Number(e.kcal) || 0;
+    });
+
     view.innerHTML =
       printSheetHtml() +
       '<div class="card noprint">' +
@@ -3631,10 +5038,65 @@
         "</div>" +
         '<p class="goal-line-note">目標 ' + fmt(goal) + " kcal／日</p>" +
       "</div>" +
+      (month ? (function () {
+        // 月曆：31 根長條看不出「哪幾天整個沒記」，格子一眼就知道
+        var pad0 = (function () {
+          var d0 = new Date(days[0].key);
+          return (d0.getDay() + 6) % 7;          // 週一 = 0
+        })();
+        var missed = days.filter(function (d) { return !d.future && !d.kcal; }).length;
+        var overDays = days.filter(function (d) { return d.kcal > goal * 1.2; }).length;
+        var cells = days.map(function (d) {
+          var cls = d.future ? " future" : !d.kcal ? " none" : d.kcal > goal * 1.2 ? " over" : d.kcal > goal * 1.1 ? " high" : " ok";
+          return '<button class="mc-cell ' + cls + (d.future ? "" : " can-jump") + '"' +
+            (d.future ? "" : ' data-day="' + d.key + '"' + (!d.kcal ? ' data-blank="1"' : "")) +
+            ' title="' + d.key + " " + fmt(d.kcal) + ' kcal">' +
+            '<span class="mc-n">' + Number(d.label) + "</span>" +
+            '<span class="mc-k">' + (d.kcal ? fmt(d.kcal) : "·") + "</span>" +
+          "</button>";
+        }).join("");
+        return '<div class="card">' +
+          '<p class="card-title">這個月的每一天</p>' +
+          '<p class="card-sub">有記 ' + n + " 天 · 沒記 " + missed + " 天 · 超過目標 20% " + overDays + " 天</p>" +
+          '<div class="mc-grid">' +
+            '<span class="mc-head">一</span><span class="mc-head">二</span><span class="mc-head">三</span>' +
+            '<span class="mc-head">四</span><span class="mc-head">五</span><span class="mc-head">六</span>' +
+            '<span class="mc-head">日</span>' +
+            Array.apply(null, Array(pad0)).map(function () { return '<span class="mc-pad"></span>'; }).join("") +
+            cells +
+          "</div>" +
+          '<div class="mc-legend">' +
+            '<span class="ok">達標</span><span class="high">多 10%</span>' +
+            '<span class="over">多 20%</span><span class="none">沒記</span>' +
+          "</div>" +
+        "</div>";
+      })() : "") +
       '<div class="card">' +
         '<p class="card-title">摘要</p>' +
         row("有紀錄的天數", n + " / " + days.length + " 天") +
         row("目前連續記錄", streakDays() + " 天") +
+        (function () {
+          var b = backfillInfo(days.map(function (d) { return d.key; }));
+          if (!b.n) return row("本期補記", "—");
+          var list = backfillList(days.map(function (d) { return d.key; }));
+          var open = !!state.bfOpen;
+          var html = row("本期補記",
+            '<button class="vs-day" data-bf-open="1" aria-expanded="' + (open ? "true" : "false") + '">' +
+              b.days + " 天 · " + b.n + " 筆</button>" +
+            '<span class="tiny">（事後補的；點數字看是哪幾天）</span>');
+          if (open) {
+            html += '<div class="vs-list bf-list">' + list.map(function (r) {
+              return '<div class="vs-row">' +
+                '<button class="vs-day" data-day="' + r.date + '">' + r.date.slice(5).replace("-", "/") + " 週" + r.wd + "</button>" +
+                '<span class="vs-sub">' + esc(r.name || "（未命名）") + " · " + mealLabel(r.meal) +
+                  " · " + fmt(r.kcal) + " kcal</span>" +
+                '<span class="vs-net">' + (r.late <= 0 ? "當天" : "晚 " + r.late + " 天") + "</span>" +
+              "</div>";
+            }).join("") + "</div>" +
+            '<p class="small" style="margin-top:6px">「晚 N 天」＝幾天之後才補記的。點日期跳到那天看內容。</p>';
+          }
+          return html;
+        })() +
         row("平均每日（有紀錄）", n ? fmt(sum / n) + " kcal" : "—") +
         row("期間總計", fmt(sum) + " kcal") +
         row("運動消耗", (function () {
@@ -3642,11 +5104,19 @@
           return burn ? fmt(burn) + " kcal" : "—";
         })()) +
         row("落在目標 ±10%", n ? onTarget + " 天" : "—") +
-        row("超過目標 10% 以上", n ? over + " 天" : "—") +
+        row("蛋白質達標（≥90%）", n && protGoal ? protDays + " / " + n + " 天" +
+          '<span class="tiny">（目標 ' + fmt(protGoal, 0) + " g）</span>" : "—") +
+        row("超過目標 10% 以上", n ? '<span style="color:' + (over ? "#b5761a" : "inherit") + ';font-weight:600">' + over + " 天</span>" : "—") +
+        row("超過目標 20% 以上", n ? (over20
+          ? '<span style="color:#c2521f;font-weight:600">' + over20 + " 天</span><span class=\"tiny\">（多 " + fmt(sumOver20) + " kcal）</span>"
+          : '<span style="color:var(--accent);font-weight:600">0 天</span>') : "—") +
         (best && n ? row("吃最多的一天", best.key.slice(5).replace("-", "/") + "（" + fmt(best.kcal) + " kcal）") : "") +
       "</div>" +
+      missTraceCard(days) +
+      topFoodsCard(inRange, periodKcal) +
+      protMealCard(days) +
       exStatsCard(days) +
-      (month ? "" : weekBudgetCard()) +
+      exVsEatCard(days) +
       '<div class="card">' +
         '<p class="card-title">' + (month ? "跟上個月比" : "跟上週比") + "</p>" +
         '<p class="card-sub">' + esc(prevRange.title) + " → " + esc(range.title) + "</p>" +
@@ -3660,6 +5130,26 @@
           '<p class="verdict">' + verdictSentence() + "</p>"
         ) : '<p class="cmp-empty">上一段期間還沒有紀錄，再記幾天就能比。</p>') +
       "</div>" +
+      (month && monthWeeks.length && monthWeeks.some(function (w) { return w.n > 0; }) ? (
+      '<div class="card">' +
+        '<p class="card-title">這個月的每一週</p>' +
+        '<p class="card-sub">月總量會被幾天撐起來；分週看才知道哪一週失控、哪一週其實很穩。</p>' +
+        monthWeeks.map(function (w) {
+          var diff = w.avg - goal;
+          var cls = !w.n ? "under" : Math.abs(diff) <= goal * 0.1 ? "ok" : diff > 0 ? "over" : "under";
+          return '<div class="mw-row">' +
+            '<span class="mw-label">' + esc(w.label) + "<em>" + w.n + "/" + w.total + " 天有記</em></span>" +
+            '<span class="mw-track"><span class="mw-fill ' + cls + '" style="width:' +
+              Math.max(2, Math.min(100, w.avg / (goal * 1.4) * 100)).toFixed(0) + '%"></span></span>' +
+            '<span class="mw-val">' + (w.n ? fmt(w.avg) + "<small>kcal／日</small>" : "<small>沒有紀錄</small>") +
+              (w.n && Math.abs(diff) >= 30
+                ? '<span class="mw-diff ' + cls + '">' + signed(diff, 0) + " kcal</span>" : "") +
+            "</span>" +
+          "</div>";
+        }).join("") +
+        '<p class="goal-line-note">綠色＝日均落在目標 ±10%、橘＝超過、灰＝不足；右側是這週日均跟目標 ' +
+          fmt(goal) + " 的差</p>" +
+      "</div>") : "") +
       (inRange.length ? (
       '<div class="card">' +
         '<p class="card-title">吃最多的（依熱量）</p>' +
@@ -3705,6 +5195,99 @@
         }).join("") +
         '<p class="small" style="margin-top:8px">晚餐通常該佔 30–35%；早餐低於 20% 容易下午爆吃。</p>' +
       "</div>") : "") +
+      (loggedDays.length ? (function () {
+        var names = ["日", "一", "二", "三", "四", "五", "六"];
+        function agg(list) {
+          var n = 0, k = 0, p = 0, out = 0, w = 0;
+          list.forEach(function (a) { n += a.n; k += a.kcal; p += a.p; out += a.out; w += a.w; });
+          return { n: n, kcal: n ? k / n : 0, p: n ? p / n : 0, outPct: k ? out / k * 100 : 0, water: n ? w / n : 0 };
+        }
+        var wd = agg([dowAgg[1], dowAgg[2], dowAgg[3], dowAgg[4], dowAgg[5]]);
+        var we = agg([dowAgg[0], dowAgg[6]]);
+        var maxDow = Math.max(goal, Math.max.apply(null, dowAgg.map(function (a) {
+          return a.n ? a.kcal / a.n : 0;
+        })));
+        var cmpTxt;
+        if (wd.n && we.n) {
+          var dk = we.kcal - wd.kcal;
+          cmpTxt = Math.abs(dk) < 80
+            ? "週末跟平日幾乎一樣（差 " + fmt(Math.abs(dk)) + " kcal／日）。這種穩定比什麼都有效，繼續。"
+            : dk > 0
+              ? "週末平均比平日多 " + fmt(Math.abs(dk)) + " kcal／日（+" + fmt(wd.kcal ? dk / wd.kcal * 100 : 0, 0) +
+                "%）。週末只要 2 天，這兩天多吃的就等於讓整週少掉 " + fmt(Math.abs(dk) * 2 / 7700, 2) +
+                " kg 的效果，這也是體重卡住最常見的原因。"
+              : "週末平均反而比平日少 " + fmt(Math.abs(dk)) + " kcal／日，平日才是要盯的那一段。";
+        } else {
+          cmpTxt = we.n ? "這段只有週末的紀錄，平日再多記幾天就能比。"
+            : "這段還沒記到週末，記過一個週末就能看出模式。";
+        }
+        return '<div class="card">' +
+          '<p class="card-title">星期幾最容易爆</p>' +
+          '<p class="card-sub">同一個星期幾跨週平均（' + esc(range.title) + "，只算有紀錄的天）</p>" +
+          [1, 2, 3, 4, 5, 6, 0].map(function (i) {
+            var a = dowAgg[i], v = a.n ? a.kcal / a.n : 0;
+            return '<div class="meal-row">' +
+              '<span class="meal-name">週' + names[i] + "</span>" +
+              '<span class="meal-track"><span class="meal-fill" style="width:' +
+                Math.max(1.5, v / maxDow * 100).toFixed(0) + "%" +
+                (v > goal * 1.1 ? ";background:#e2a33c" : "") + '"></span></span>' +
+              '<span class="meal-val">' + (a.n ? fmt(v) + " kcal" + '<span class="meal-pct">' + a.n + " 天</span>" : "—") +
+              "</span>" +
+            "</div>";
+          }).join("") +
+          (wd.n ? '<div class="dow-sum"><span>平日</span><b>' + fmt(wd.kcal) + " kcal</b><em>" + wd.n + " 天</em></div>" : "") +
+          (we.n ? '<div class="dow-sum"><span>週末</span><b>' + fmt(we.kcal) + " kcal</b><em>" + we.n + " 天</em></div>" : "") +
+          (we.n ? '<div class="dow-sum"><span>外食</span><b>' + fmt(we.outPct, 0) + "%</b><em>平日 " + fmt(wd.outPct, 0) + "%</em></div>" : "") +
+          '<p class="verdict">' + esc(cmpTxt) + "</p>" +
+        "</div>";
+      })() : "") +
+      (function () {
+        // 有標記的日子 vs 平常：把「為什麼爆」直接對到狀況上（聚餐、出差…）
+        var kinds = {}, plain = { n: 0, kcal: 0 };
+        loggedDays.forEach(function (d) {
+          var ts = tagsOf(d.key);
+          if (!ts.length) { plain.n++; plain.kcal += d.kcal; return; }
+          ts.forEach(function (t) {
+            if (!kinds[t]) kinds[t] = { n: 0, kcal: 0 };
+            kinds[t].n++; kinds[t].kcal += d.kcal;
+          });
+        });
+        var keys = Object.keys(kinds).sort(function (a, b) {
+          return (kinds[b].kcal / kinds[b].n) - (kinds[a].kcal / kinds[a].n);
+        });
+        if (!keys.length) return "";
+        var baseAvg = plain.n ? plain.kcal / plain.n : 0;
+        var maxAvg = 0;
+        keys.forEach(function (t) { maxAvg = Math.max(maxAvg, kinds[t].kcal / kinds[t].n); });
+        var rows = keys.map(function (t) {
+          var a = kinds[t], avg = a.kcal / a.n;
+          var diff = baseAvg ? avg - baseAvg : 0;
+          return '<div class="meal-row">' +
+            '<span class="meal-name">' + esc(t) + "</span>" +
+            '<span class="meal-track"><span class="meal-fill" style="width:' +
+              Math.max(1.5, avg / (maxAvg || 1) * 100).toFixed(0) + "%" +
+              (baseAvg && avg > baseAvg * 1.1 ? ";background:#e2a33c" : "") + '"></span></span>' +
+            '<span class="meal-val">' + fmt(avg) + " kcal" +
+              '<span class="meal-pct" style="display:block">' + a.n + " 天" + (baseAvg ? (diff >= 0 ? " +" : " −") + fmt(Math.abs(diff), 0) : "") + "</span>" +
+            "</span></div>";
+        }).join("");
+        var top = keys[0], topAvg = kinds[top].kcal / kinds[top].n;
+        var dTop = baseAvg ? topAvg - baseAvg : 0;
+        var txt = !plain.n
+          ? "這段每個有紀錄的日子都標了狀況，累積幾天平常日就能比出差多少。"
+          : dTop > 80
+            ? "「" + top + "」的日子平均多 " + fmt(dTop) + " kcal（+" + fmt(baseAvg ? dTop / baseAvg * 100 : 0, 0) + "%），這段共 " + kinds[top].n + " 天。要聚餐或出差的日子，前後一兩餐清淡一點，比事後補救容易。"
+            : dTop < -80
+              ? "「" + top + "」的日子平均反而少 " + fmt(Math.abs(dTop)) + " kcal，這期的熱量不是被這些狀況撐起來的。"
+              : "標記的日子跟平常差不到 80 kcal／日，落差不在這些狀況上（可以看「星期幾最容易爆」）。";
+        return '<div class="card">' +
+          '<p class="card-title">有標記的日子</p>' +
+          '<p class="card-sub">' + esc(range.title) + " · 平常日 " +
+            (plain.n ? plain.n + " 天平均 " + fmt(baseAvg) + " kcal" : "還沒有") + "</p>" +
+          rows +
+          '<p class="verdict">' + esc(txt) + "</p>" +
+        "</div>";
+      })() +
       '<div class="card">' +
         '<p class="card-title">三大營養素</p>' +
         '<p class="card-sub">' + (n ? "平均每日（有紀錄）" : "還沒有紀錄") + "</p>" +
@@ -3844,15 +5427,23 @@
       }
       function h2(t) { return '<p class="p-h2">' + t + "</p>"; }
       var burnSum = days.reduce(function (a, d) { return a + activityKcal(d.key); }, 0);
+      // 哪幾天是事後補的：讓回診時知道這些數字不是當天記的
+      var bfDay = {};
+      days.forEach(function (d) {
+        if (entriesOf(d.key).some(isBackfillEntry)) bfDay[d.key] = 1;
+      });
+      var bf = backfillInfo(days.map(function (d) { return d.key; }));
       var out = '<div class="print-sheet">' +
         '<p class="p-h1">飲食紀錄報表</p>' +
         '<p class="p-sub">' + esc(range.title) + " · 產出 " + new Date().toLocaleDateString("zh-TW") + "</p>";
 
       out += h2("摘要") + tbl(["項目", "值"], [
         ["有紀錄天數", n + " / " + days.length + " 天"],
+        ["其中事後補記", bf.days ? bf.days + " 天 · " + bf.n + " 筆（日期照實際吃的算）" : "—"],
         ["平均每日（有紀錄）", n ? fmt(sum / n) + " kcal" : "—"],
         ["期間總計", fmt(sum) + " kcal（目標 " + fmt(goal) + " kcal／日）"],
         ["落在目標 ±10%", onTarget + " 天"],
+        ["蛋白質達標（≥90%）", (protDays || 0) + " / " + n + " 天"],
         ["超過目標 10%", over + " 天"],
         ["運動消耗", burnSum ? fmt(burnSum) + " kcal" : "—"],
         ["三大營養素（平均每日）", "蛋白質 " + fmt(sumP / (n || 1), 0) + " / " + fmt(state.goals.protein) +
@@ -3861,6 +5452,24 @@
       ], "kv");
 
       var vdP = compareVerdict();
+
+      // 檢驗數值（不分期間，取最近 8 筆）：這張紙要能直接拿回診
+      var labRows = labReportRows(8);
+      var labHead = ["日期"].concat(LAB_FIELDS.map(function (f) { return f.label + "（" + f.unit + "）"; }));
+      out += h2("檢驗數值（最近 8 筆，不分期間）") +
+        (labRows.length
+          ? tbl(labHead, labRows.map(function (r) {
+              return [esc(r.key.slice(5).replace("-", "/"))].concat(r.cells.map(function (c) {
+                return c.out ? esc(c.text) + '<span class="p-flag">＊</span>' : esc(c.text);
+              }));
+            }), "lab") +
+            tbl(["檢驗前 30 天（事實）", "內容"], labRows.map(function (r) {
+              return [esc(r.key.slice(5).replace("-", "/")) + "（" + esc(r.w.start.slice(5).replace("-", "/")) + "–" +
+                esc(r.w.end.slice(5).replace("-", "/")) + "）", esc(labWindowText(r.w))];
+            }), "facts")
+          : '<p class="p-note">還沒有檢驗紀錄；在「身體資料」頁記一筆，下次列印就會出現在這裡。</p>') +
+        '<p class="p-note">' + esc(labReportNote(labRows)) + "</p>";
+
       out += h2("體重 × 熱量對照") +
         '<div class="p-chart">' + compareSvg() + "</div>" +
         tbl(["項目", "值"], [
@@ -3898,14 +5507,17 @@
         return [m.label, fmt(v) + " kcal", fmt(periodKcal ? v / periodKcal * 100 : 0, 0) + "%"];
       }));
 
-      out += h2("每日") + tbl(["日期", "週", "熱量 kcal", "蛋白質 g", "脂肪 g", "碳水 g", "喝水 ml", "體重 kg"],
+      out += h2("每日" + (bf.days ? "（※＝事後補記）" : "")) +
+        tbl(["日期", "週", "熱量 kcal", "蛋白質 g", "脂肪 g", "碳水 g", "喝水 ml", "體重 kg"],
         days.map(function (d) {
           var kg = weightOf(d.key);
-          return [d.key.slice(5).replace("-", "/"), d.wd, fmt(d.kcal), fmt(d.protein, 0),
+          return [d.key.slice(5).replace("-", "/") + (bfDay[d.key] ? "＊" : ""), d.wd, fmt(d.kcal), fmt(d.protein, 0),
             fmt(d.fat, 0), fmt(d.carb, 0), fmt(waterOf(d.key)) + " ml", kg ? fmt(kg, 1) + " kg" : "—"];
         }));
 
-      out += '<p class="p-foot">數字來自 TFND 食材資料與品牌公開標示，為估算值；建議熱量與飲水量為個人設定值，非醫療建議。</p>';
+      out += '<p class="p-foot">' +
+        (bf.days ? "＊＝該日紀錄是事後補的（不是當天記的），日期已照實際吃的算。 " : "") +
+        "數字來自 TFND 食材資料與品牌公開標示，為估算值；建議熱量與飲水量為個人設定值，非醫療建議。</p>";
       return out + "</div>";
     }
 
@@ -3915,6 +5527,11 @@
         L.push(Array.prototype.slice.call(arguments).map(csvCell).join(","));
       }
       var burnSum = days.reduce(function (a, d) { return a + activityKcal(d.key); }, 0);
+      var bfC = backfillInfo(days.map(function (d) { return d.key; }));
+      var bfDayC = {};
+      days.forEach(function (d) {
+        if (entriesOf(d.key).some(isBackfillEntry)) bfDayC[d.key] = 1;
+      });
       push("# 飲食紀錄報表", range.title);
       push("產出時間", new Date().toLocaleString("zh-TW"));
       push("");
@@ -3924,9 +5541,31 @@
       push("平均每日（有紀錄）", n ? fmt(sum / n) + " kcal" : "-");
       push("期間總計", fmt(sum) + " kcal");
       push("每日目標", fmt(goal) + " kcal");
+      push("其中事後補記", bfC.days ? bfC.days + " 天 / " + bfC.n + " 筆" : "-");
       push("落在目標 ±10%", onTarget + " 天");
       push("超過目標 10%", over + " 天");
       push("運動消耗", burnSum ? fmt(burnSum) + " kcal" : "-");
+      push("");
+      // 檢驗數值（不分期間）：讓同一份 CSV 也能帶回診
+      var labC = labReportRows(8);
+      push("[檢驗數值（最近 8 筆，不分期間）]");
+      push.apply(null, ["日期"].concat(LAB_FIELDS.map(function (f) { return f.label + "(" + f.unit + ")"; })));
+      if (!labC.length) push("還沒有檢驗紀錄");
+      labC.forEach(function (r) {
+        push.apply(null, [r.key].concat(r.cells.map(function (c) { return c.out ? c.text + "*" : c.text; })));
+      });
+      if (labC.length) {
+        push("");
+        push("[檢驗前 30 天（事實）]"); push("檢驗日", "有紀錄天數", "平均熱量", "蛋白質", "碳水", "糖", "體重變化", "運動分鐘");
+        labC.forEach(function (r) {
+          var w = r.w;
+          push(r.key, w.n + " 天", w.kcal == null ? "-" : fmt(w.kcal) + " kcal",
+            w.p == null ? "-" : fmt(w.p, 0) + " g", w.c == null ? "-" : fmt(w.c, 0) + " g",
+            w.s == null ? "-" : fmt(w.s, 0) + " g",
+            (w.wFrom == null ? "-" : fmt(w.wFrom, 1) + " → " + fmt(w.wTo, 1) + " kg"),
+            fmt(w.actMin) + " 分鐘");
+        });
+      }
       push("");
       push("[跟上期比]"); push("項目", "本期", "上期");
       push("期間總計(kcal)", fmt(periodKcal), fmt(prevKcal));
@@ -3957,11 +5596,11 @@
         push(m.label, fmt(v), fmt(periodKcal ? v / periodKcal * 100 : 0, 0));
       });
       push("");
-      push("[每日]"); push("日期", "星期", "熱量(kcal)", "蛋白質(g)", "脂肪(g)", "碳水(g)", "喝水(ml)", "體重(kg)");
+      push("[每日]"); push("日期", "星期", "熱量(kcal)", "蛋白質(g)", "脂肪(g)", "碳水(g)", "喝水(ml)", "體重(kg)", "事後補記");
       days.forEach(function (d) {
         var kg = weightOf(d.key);
         push(d.key, "週" + d.wd, fmt(d.kcal), fmt(d.protein, 1), fmt(d.fat, 1), fmt(d.carb, 1),
-          fmt(waterOf(d.key)), kg ? fmt(kg, 1) : "");
+          fmt(waterOf(d.key)), kg ? fmt(kg, 1) : "", bfDayC[d.key] ? "是" : "");
       });
       return "\ufeff" + L.join("\r\n") + "\r\n";
     }
@@ -3991,6 +5630,11 @@
         if (!inRange.length) { toast("這期還沒有紀錄，先記幾天再印"); return; }
         window.print();
       });
+    }
+    if (state.autoPrint) {
+      state.autoPrint = false;
+      if (inRange.length) setTimeout(function () { window.print(); }, 320);
+      else toast("這期還沒有紀錄，先記幾天再印");
     }
 
     function signed(v, dp) {
@@ -4074,42 +5718,6 @@
           last.key.slice(5).replace("-", "/") + "</text>" +
       "</svg>";
     }
-    // 本週額度卡：週預算制，讓週末可以挪用
-    function weekBudgetCard() {
-      // 顯示中的那一週：過去的週用週末當基準（整週已結束），本週用今天
-      var refKey = new Date(range.start) > new Date() ? keyOf(range.start)
-        : (keyOf(range.end) < todayKey() ? keyOf(range.end) : todayKey());
-      var b = weekBudget(refKey);
-      if (!b.logged && !b.isCurrent) {
-        return '<div class="card"><p class="card-title">本週額度</p>' +
-          '<p class="card-sub">這一週還沒有紀錄，先記一天就會出現額度。</p></div>';
-      }
-      var ahead = b.diff > 0;
-      var absD = Math.abs(b.diff);
-      var cls = Math.abs(b.diff) <= b.goal * 0.15 ? "" : (ahead ? "hi" : "ok");
-      var out = row("一週預算", fmt(b.wkGoal) + " kcal（" + fmt(b.goal) + " × 7 天）") +
-        row("已吃", fmt(b.used) + " kcal（" + b.logged + " 天有紀錄）") +
-        row("到今天應該吃", fmt(b.expect) + " kcal（" + b.daysGone + " 天）") +
-        '<div class="field"><span>' + (ahead ? "超前" : "落後") + "</span>" +
-          '<span style="font-weight:700;color:' + (cls === "hi" ? "var(--kcal)" : "var(--text)") + '">' +
-          fmt(absD) + " kcal" + (absD <= b.goal * 0.15 ? "（在容許範圍）" : "") + "</span></div>" +
-        row("這週還剩", fmt(Math.max(0, b.left)) + " kcal（還有 " + b.daysLeft + " 天含今天）") +
-        (b.isCurrent
-          ? '<div class="field"><span>今天總共可吃到</span><span style="font-weight:700;color:var(--accent);font-size:18px">' +
-            fmt(b.perDay) + " kcal</span></div>" +
-            '<p class="small" style="margin:2px 0 10px">今天已吃 ' + fmt(dayTotal(todayKey()).kcal) +
-            " kcal，還能再吃 " + fmt(Math.max(0, b.perDay - dayTotal(todayKey()).kcal)) + " kcal</p>"
-          : row("整週結果", (b.left >= 0 ? "還剩 " : "超出 ") + fmt(Math.abs(b.left)) + " kcal")) +
-        '<p class="small" style="margin:10px 0 0;line-height:1.6">' +
-          (b.isCurrent
-            ? "週末聚餐、臨時應酬可以從這裡挪用，不必因為某一天爆掉就整週放棄。" +
-              "但別連續兩天超 30%，身體記的是平均，不是單日。"
-            : "過去的那一週已經結束，用來看「整週平均」是不是落在預算內。") +
-        "</p>";
-      return '<div class="card"><p class="card-title">本週額度（彈性吃）</p>' +
-        '<p class="card-sub">把每日目標 × 7 當成一週預算，允許某天多吃、另一天補回來。</p>' + out + "</div>";
-    }
-
     // 預期 vs 實際的一句話結論（圖卡與列印報表共用）
     function compareVerdict() {
       var verdict = "", vColor = "var(--text)";
@@ -4166,6 +5774,12 @@
         out += rowHtml("累計" + (defSum < 0 ? "赤字" : "盈餘"), bigNum(defSum) + " kcal" +
           "（" + (defSum < 0 ? "−" : "＋") + fmt(Math.abs(avgIntake - tdeeNow)) + "／日 × " + n + " 天）");
         out += rowHtml("換成體重（預期）", (expectedKg < 0 ? "−" : "＋") + fmt(Math.abs(expectedKg), 2) + " kg");
+      }
+      if (n) {
+        out += rowHtml("超過目標 20% 的天數", over20
+          ? '<span style="color:#c2521f;font-weight:600">' + over20 + " 天</span>（多吃的 " + fmt(sumOver20) + " kcal ≈ +" +
+            fmt(sumOver20 / 7700, 2) + " kg）"
+          : '<span style="color:var(--accent);font-weight:600">0 天</span>');
       }
       out += rowHtml("實際變化", wDelta === null ? "—（這段只有 1 筆體重）"
         : (wDelta > 0 ? "＋" : wDelta < 0 ? "−" : "±") + fmt(Math.abs(wDelta), 2) + " kg");
@@ -4510,6 +6124,20 @@
     toast("已記到 " + date.slice(5).replace("-", "/") + "：" + n + " 筆");
     render();
   }
+  // 菜單上一道菜 → 直接記進某一天的某一餐
+  function addPlanItem(date, meal, dishId) {
+    if (date > todayKey()) { toast("還沒到那天，當天再加比較準"); return; }
+    var d = dishByNumId(dishId);
+    if (!d) { toast("這道菜已經不在資料裡"); return; }
+    var dup = entriesOf(date).some(function (e) {
+      return e.dish && Number(e.id) === Number(d.numId) && e.meal === meal;
+    });
+    if (dup) { toast("這一餐已經有「" + d.name + "」了"); return; }
+    addDishEntry(d, d.unit === "serving" ? 1 : (Number(d.grams) || 100), meal, date);
+    render();
+    toast("已加入 " + dayLabel(date) + " " + mealLabel(meal) + "：" + d.name + " · " + fmt(d.kcal) + " kcal");
+  }
+
   function renderPlan() {
     if (!state.dishes.length) {
       view.innerHTML = '<div class="empty"><b>正在載入料理資料…</b></div>';
@@ -4547,11 +6175,8 @@
           PLAN_MEALS.map(function (m) {
             var its = day.items.filter(function (it) { return it.meal === m; });
             if (!its.length) return "";
-            var names = its.map(function (it) {
-              var d = dishByNumId(it.dishId);
-              return d ? d.name : "（已移除）";
-            }).join(" ＋ ");
             var kcal = 0, pro = 0;
+            var canAdd = day.date <= todayKey();
             its.forEach(function (it) {
               var d = dishByNumId(it.dishId);
               if (!d) return;
@@ -4560,8 +6185,26 @@
             return '<div class="plan-row">' +
                 '<span class="plan-meal">' + mealLabel(m) + "</span>" +
                 '<div class="plan-body">' +
-                  '<div class="plan-name">' + esc(names) + "</div>" +
-                  '<div class="plan-kcal">' + fmt(kcal) + " kcal · 蛋白 " + fmt(pro, 0) + " g</div>" +
+                  its.map(function (it) {
+                    var d = dishByNumId(it.dishId);
+                    if (!d) return '<div class="plan-item"><span class="plan-name">（已移除）</span></div>';
+                    var done = entriesOf(day.date).some(function (e) {
+                      return e.dish && Number(e.id) === Number(d.numId) && e.meal === m;
+                    });
+                    var attrs = done
+                      ? ' class="plan-item done"'
+                      : canAdd
+                        ? ' class="plan-item" role="button" tabindex="0" data-add-item="' + day.date + "|" + m + "|" + d.numId +
+                          '" aria-label="把這道記到這天"'
+                        : ' class="plan-item"';
+                    return "<div" + attrs + ">" +
+                      '<span class="plan-name">' + esc(d.name) + "</span>" +
+                      '<span class="plan-kcal">' + fmt(d.kcal) + "</span>" +
+                      (done ? '<span class="plan-done" title="這餐已經記過">✓</span>'
+                        : canAdd ? '<span class="plan-add" aria-hidden="true">＋</span>' : "") +
+                    "</div>";
+                  }).join("") +
+                  '<div class="plan-kcal plan-kcal-sum">' + fmt(kcal) + " kcal · 蛋白 " + fmt(pro, 0) + " g</div>" +
                 "</div>" +
                 '<button class="plan-swap" data-swap="' + day.date + "|" + m + '" aria-label="換這餐">換</button>' +
               "</div>";
@@ -4611,6 +6254,13 @@
     Array.prototype.forEach.call(document.querySelectorAll("[data-apply]"), function (b) {
       b.addEventListener("click", function () { applyPlanDay(b.getAttribute("data-apply")); });
     });
+    // 單獨把菜單上的一道菜記進某一天（不必整日套用）
+    Array.prototype.forEach.call(document.querySelectorAll("[data-add-item]"), function (b) {
+      b.addEventListener("click", function () {
+        var v = b.getAttribute("data-add-item").split("|");
+        addPlanItem(v[0], v[1], Number(v[2]));
+      });
+    });
   }
 
   // ---------------------------------------------------------------- 畫面：設定
@@ -4625,6 +6275,17 @@
         field("碳水化合物", "carb", g.carb, "g") +
         field("飲水（ml）", "water", g.water || 2000, "ml") +
         '<p class="small" style="margin-top:10px">飲水目標會影響「今日」頁的進度與統計頁的達標天數。</p>' +
+      "</div>" +
+      '<div class="card">' +
+        '<p class="card-title">打開時先看</p>' +
+        '<p class="card-sub">每次開 App（或加到主畫面後點開）先落在哪一頁</p>' +
+        '<div class="chips wrap" id="start-route">' +
+          [["search", "搜尋食物"], ["today", "今日"], ["ex", "運動"]].map(function (o) {
+            return '<button class="chip" data-start="' + o[0] + '" aria-pressed="' +
+              ((state.profile.startRoute || "search") === o[0] ? "true" : "false") + '">' + o[1] + "</button>";
+          }).join("") +
+        "</div>" +
+        '<p class="small" style="margin-top:8px">預設是「搜尋食物」；若每天都是先記吃什麼、再查食物，改成「今日」會少按一次。</p>' +
       "</div>" +
       '<div class="card">' +
         '<p class="card-title">身體資料</p>' +
@@ -4737,6 +6398,16 @@
       });
     });
     $("#export").addEventListener("click", exportCsv);
+    $("#start-route").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-start]");
+      if (!b) return;
+      state.profile.startRoute = b.getAttribute("data-start");
+      saveProfile();
+      Array.prototype.forEach.call(document.querySelectorAll("#start-route .chip"), function (x) {
+        x.setAttribute("aria-pressed", String(x === b));
+      });
+      toast("下次打開會先到「" + b.textContent.trim() + "」");
+    });
     $("#export-json").addEventListener("click", exportJson);
     $("#manage-custom").addEventListener("click", function () { navigate("#/custom"); });
     view.querySelectorAll("[data-miss-food]").forEach(function (b) {
@@ -5337,10 +7008,12 @@
     });
     if (portions.length > 4) portions = portions.slice(0, 4);
 
+    var remembered = (preset.grams && Number(preset.grams) > 0) ? null : lastGrams("food", f[F.id]);
     var initial = (preset.grams && Number(preset.grams) > 0) ? Number(preset.grams)
+                : remembered ? remembered
                 : (portions.length && portions[0].fromTable ? portions[0].grams
                 : (f[F.dg] ? Number(f[F.dg]) : 100));
-    state.sheet = { food: f, grams: initial, meal: preset.meal || defaultMeal() };
+    state.sheet = { food: f, grams: initial, meal: preset.meal || state.mealPreset || defaultMeal() };
 
     var chips = portions.map(function (p, i) {
       return '<button class="portion-chip" data-por="' + i + '" aria-pressed="' +
@@ -5359,7 +7032,9 @@
         (f[F.cat] ? " · " + esc(f[F.cat]) : "") + "</p>" +
       (chips ? '<div class="portion-row">' + chips + "</div>" : "") +
       (portions.some(function (p) { return p.fromTable; })
-        ? '<p class="small" style="margin:6px 2px 0">份量為常見容器／食物代換表參考值，可自行改克數</p>' : "") +
+        ? '<p class="small" style="margin:6px 2px 0">份量為常見容器／食物代換表參考值，可自行改克數' +
+          (remembered ? ' · 已帶入你上次的 ' + fmt(remembered) + " g" : "") + "</p>"
+        : (remembered ? '<p class="small" style="margin:6px 2px 0">已帶入你上次吃的 ' + fmt(remembered) + " g</p>" : "")) +
       '<div class="grams-row">' +
         '<input id="grams" type="number" inputmode="decimal" value="' + initial + '" />' +
         '<span class="unit">公克</span>' +
@@ -5407,9 +7082,10 @@
       if (!isFinite(g) || g <= 0) { toast("請輸入份量"); return; }
       var meal = state.sheet.meal;
       addEntry(f, g, meal, viewDay());
+      saveLastGrams("food", f[F.id], g);
+      state.mealPreset = null;
       closeSheet();
-      toast("已加入" + mealLabel(meal) +
-        (viewDay() === todayKey() ? "" : "（" + dayLabel(viewDay()) + "）"));
+      toast("已加入" + mealLabel(meal) + "：" + displayName(f[F.name]) + " · " + restTail(viewDay()));
       if (currentRoute() === "today") render();
     });
   }
@@ -5422,13 +7098,133 @@
     return "snack";
   }
 
+  // ---------------------------------------------------------------- 改既有紀錄（份量／餐別）
+  function openEditEntry(ts) {
+    var e = state.entries.filter(function (x) { return x.ts === ts; })[0];
+    if (!e) return;
+    var byServing = e.unit === "serving";
+    var unit = byServing ? "份" : "公克";
+    var baseG = Number(e.grams) || (byServing ? 1 : 100);
+    var baseKcal = Number(e.kcal) || 0;
+    var ratios = byServing
+      ? [{ l: "0.5 份", r: 0.5 }, { l: "1 份", r: 1 }, { l: "1.5 份", r: 1.5 }, { l: "2 份", r: 2 }]
+      : [{ l: "一半", r: 0.5 }, { l: "原本", r: 1 }, { l: "1.5 倍", r: 1.5 }, { l: "2 倍", r: 2 }];
+    var meal = e.meal || defaultMeal();
+    var entryDate = e.date || todayKey();
+    state.sheet = { entryTs: ts, grams: baseG, meal: meal, date: entryDate };
+
+    openSheetHtml(
+      '<h2>改這一筆</h2>' +
+      '<p class="sub">' + esc(displayName(e.name)) + " · 目前 " +
+        (byServing ? fmt(baseG, 1) + " 份" : fmt(baseG) + " g") + "／" + fmt(baseKcal) + " kcal</p>" +
+      '<div class="portion-row">' + ratios.map(function (x, k) {
+        return '<button class="portion-chip" data-er="' + k + '" aria-pressed="' +
+          (Math.abs(baseG * x.r - baseG) < 0.001 ? "true" : "false") + '">' + esc(x.l) + "</button>";
+      }).join("") + "</div>" +
+      '<div class="grams-row">' +
+        '<input id="eg" type="number" inputmode="decimal" step="' + (byServing ? "0.1" : "1") + '" value="' + baseG + '" />' +
+        '<span class="unit">' + unit + "</span>" +
+      "</div>" +
+      '<div class="seg" id="emeal-seg">' +
+        MEALS.map(function (m) {
+          return '<button data-emeal="' + m.k + '" aria-pressed="' + (m.k === meal ? "true" : "false") + '">' + m.label + "</button>";
+        }).join("") +
+      "</div>" +
+      '<div class="field edit-date-field"><label>記在哪一天</label>' +
+        '<input id="edate" type="date" value="' + entryDate + '" /></div>' +
+      '<div class="edit-day-quick">' +
+        '<button class="chip" data-eday="0">今天</button>' +
+        '<button class="chip" data-eday="-1">昨天</button>' +
+        '<button class="chip" data-eday="-2">前天</button>' +
+      "</div>" +
+      '<div class="preview"><span>改完熱量</span><b id="epreview">—</b></div>' +
+      '<button class="btn" id="esave">存回這一天</button>' +
+      '<button class="btn secondary" id="edel" style="margin-top:8px">刪掉這一筆</button>'
+    );
+
+    var input = $("#eg");
+    function preview() {
+      var g = Number(input.value);
+      if (!isFinite(g) || g <= 0) { $("#epreview").textContent = "—"; return; }
+      $("#epreview").textContent = fmt(baseKcal * (g / baseG)) + " kcal";
+    }
+    input.addEventListener("input", preview);
+    preview();
+
+    document.querySelectorAll("[data-er]").forEach(function (c) {
+      c.addEventListener("click", function () {
+        var x = ratios[Number(c.getAttribute("data-er"))];
+        input.value = (byServing ? (baseG * x.r).toFixed(1) : Math.round(baseG * x.r));
+        preview();
+        document.querySelectorAll("[data-er]").forEach(function (y) { y.setAttribute("aria-pressed", String(y === c)); });
+      });
+    });
+    function markDay() {
+      document.querySelectorAll("[data-eday]").forEach(function (b) {
+        var off = Number(b.getAttribute("data-eday"));
+        b.classList.toggle("on", shiftKey(todayKey(), off) === entryDate);
+      });
+      var sv = $("#esave");
+      if (sv) sv.textContent = entryDate === e.date ? "存回這一天" : "移到 " + dayLabel(entryDate);
+    }
+    markDay();
+    $("#edate").addEventListener("change", function () {
+      if (this.value) { entryDate = this.value; markDay(); }
+    });
+    document.querySelectorAll("[data-eday]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var off = Number(b.getAttribute("data-eday"));
+        entryDate = shiftKey(todayKey(), off);
+        $("#edate").value = entryDate;
+        markDay();
+      });
+    });
+    $("#emeal-seg").addEventListener("click", function (ev) {
+      var b = ev.target.closest("button[data-emeal]");
+      if (!b) return;
+      meal = b.getAttribute("data-emeal");
+      Array.prototype.forEach.call(document.querySelectorAll("#emeal-seg button"), function (x) {
+        x.setAttribute("aria-pressed", String(x === b));
+      });
+    });
+    $("#esave").addEventListener("click", function () {
+      var g = Number(input.value);
+      if (!isFinite(g) || g <= 0) { toast("份量要大於 0"); return; }
+      var k = g / baseG;
+      e.grams = byServing ? Math.round(g * 10) / 10 : Math.round(g);
+      e.kcal = Math.round(baseKcal * k);
+      ["p", "f", "c", "s"].forEach(function (n) {
+        if (e[n] == null) return;
+        e[n] = Math.round(Number(e[n]) * k * 10) / 10;
+      });
+      e.meal = meal;
+      var moved = entryDate !== e.date;
+      e.date = entryDate;
+      saveEntries();
+      if (e.id != null) saveLastGrams(e.dish ? "dish" : "food", e.id, e.grams);
+      closeSheet();
+      render();
+      toast(moved
+        ? "已移到 " + dayLabel(entryDate) + " · " + (byServing ? fmt(e.grams, 1) + " 份" : fmt(e.grams) + " g") + " · " + fmt(e.kcal) + " kcal"
+        : "已改成 " + (byServing ? fmt(e.grams, 1) + " 份" : fmt(e.grams) + " g") + " · " + fmt(e.kcal) + " kcal");
+    });
+    $("#edel").addEventListener("click", function () {
+      removeEntry(ts);
+      closeSheet();
+      render();
+      toast("已刪除");
+    });
+  }
+
   // ---------------------------------------------------------------- 料理彈窗
   function openDishSheet(d) {
     // 品牌品項：官方只給「每份」數值、沒有食材克數 → 以份為單位
     var byServing = d.unit === "serving";
     var base = byServing ? 1 : (Number(d.grams) || 100);
+    var lastD = lastGrams("dish", d.numId);
+    var initG = lastD && lastD !== base ? lastD : base;
     var ratios = [{ l: "半份", r: 0.5 }, { l: "1 份", r: 1 }, { l: "1.5 份", r: 1.5 }, { l: "2 份", r: 2 }];
-    var meal = defaultMeal();
+    var meal = state.mealPreset || defaultMeal();
     var chips = ratios.map(function (x, i) {
       var g = byServing ? x.r : Math.round(base * x.r);
       var txt = byServing ? x.r + " 份" : x.l + " · " + g + "g";
@@ -5461,9 +7257,13 @@
       '<div class="portion-row">' + chips + "</div>" +
       '<div class="grams-row">' +
         '<input id="d-grams" type="number" inputmode="decimal" step="' + (byServing ? "0.5" : "1") +
-          '" value="' + base + '" />' +
+          '" value="' + initG + '" />' +
         '<span class="unit">' + (byServing ? "份" : "公克") + "</span>" +
       "</div>" +
+      (lastD && lastD !== base
+        ? '<p class="small" style="margin:0 2px 6px">已帶入你上次' + (byServing ? "喝的 " + fmt(lastD) + " 份" :
+            "吃的 " + fmt(lastD) + " g（一份＝" + fmt(base) + " g）") + "</p>"
+        : "") +
       '<div class="seg" id="d-meal-seg">' +
         MEALS.map(function (m) {
           return '<button data-meal="' + m.k + '" aria-pressed="' + (m.k === meal ? "true" : "false") + '">' + m.label + "</button>";
@@ -5543,9 +7343,11 @@
                 sugar: d.sugar * SWEETS[sweetIdx].r, name: SWEETS[sweetIdx].r === 1 ? "" : "（" + SWEETS[sweetIdx].label + "）" };
       }
       addDishEntry(d, g, meal, viewDay(), opt);
+      saveLastGrams("dish", d.numId, g);
+      state.mealPreset = null;
       closeSheet();
       toast("已加入" + mealLabel(meal) + "：" + d.name + (opt && opt.name ? opt.name : "") +
-        (viewDay() === todayKey() ? "" : "（" + dayLabel(viewDay()) + "）"));
+        " · " + restTail(viewDay()));
       if (currentRoute() === "today") render();
       else updateDishResults();
     });
@@ -5844,10 +7646,10 @@
   }
 
   // ---------------------------------------------------------------- 路由
-  var ROUTES = { search: renderSearch, today: renderToday, stats: renderStats,
+  var ROUTES = { search: renderSearch, today: renderToday, ex: renderEx, stats: renderStats,
                  settings: renderSettings, custom: renderCustom, about: renderAbout,
                  body: renderBody, recipe: renderRecipe, plan: renderPlan };
-  var TITLES = { search: "搜尋食物", today: "今日", stats: "統計",
+  var TITLES = { search: "搜尋食物", today: "今日", ex: "運動", stats: "統計",
                  settings: "設定", custom: "自訂食物", about: "關於", body: "身體資料",
                  recipe: "組合料理", plan: "一週菜單" };
 
@@ -5857,7 +7659,30 @@
     return ROUTES[key] ? key : "search";
   }
 
+
+  // 用 file:// 直接開檔時，瀏覽器會擋掉 fetch(data/*.json)；這裡給得動的解法，不要只丟 TypeError
+  function dataErrorHtml() {
+    var isFile = location.protocol === "file:";
+    if (!isFile) {
+      return '<div class="empty"><b>資料載入失敗</b>' +
+        "請確認 data/foods.json 存在、檔名大小寫正確，而且是用網址開啟（不能雙擊檔案）。" +
+        '<p class="small" style="margin-top:10px">' + esc(String(state.dataError || "unknown")) + "</p></div>";
+    }
+    return '<div class="empty">' +
+      "<b>要用「網址」開啟，不能雙擊 index.html</b>" +
+      '<p class="small" style="margin:2px 0 0">你現在是直接開檔案（file://），瀏覽器會基於安全限制擋掉讀取 <b>data/foods.json</b>，所以畫面是空的。檔案本身沒有壞。</p>' +
+      '<ol class="err-help">' +
+        "<li><b>先在本機看</b>：資料夾裡雙擊「本機預覽.command」（macOS）或「本機預覽.bat」（Windows），它會自動開 http://localhost:8765 。</li>" +
+        "<li><b>手動</b>：在這個資料夾開終端機，執行 <b>python3 -m http.server 8765</b>，再瀏覽 <b>http://localhost:8765</b> 。（Windows 把 python3 換成 python）</li>" +
+        "<li><b>直接上線</b>：傳到 GitHub Pages，用網址開就正常（你原本就要做的）。</li>" +
+        "<li><b>手機想先看</b>：電腦跑上面的指令，手機連同一個 Wi-Fi 開 <b>http://電腦IP:8765</b> 。</li>" +
+      "</ol>" +
+      '<p class="small" style="margin-top:12px">原始錯誤：' + esc(String(state.dataError || "unknown")) + "</p>" +
+    "</div>";
+  }
+
   function render() {
+    if (state.dataError) { view.innerHTML = dataErrorHtml(); return; }
     var route = currentRoute();
     if (route !== state.route) {
       state.route = route;
@@ -5865,10 +7690,10 @@
       view.innerHTML = "";
     }
     ROUTES[route]();
-    view.className = "view route-" + route;
+    view.className = "view route-" + route + ((state.pick && state.pick.on && route === "search") ? " picking" : "");
     // 今日頁不需要右側摘要（內容重複），桌機把右欄讓給主內容
     var lay = document.querySelector(".layout");
-    if (lay) lay.classList.toggle("no-side", route === "today");
+    if (lay) lay.classList.toggle("no-side", route === "today" || route === "ex");
     renderSide();
     state.lastRendered = location.hash;
 
@@ -6005,13 +7830,49 @@
         toast("3 天內不會再提醒");
       }
     });
+    // 多選加入：切換、餐別、清除、加入（掛在 #view 上只註冊一次）
+    view.addEventListener("click", function (e) {
+      if (e.target.id === "pick-toggle") {
+        state.pick.on = !state.pick.on;
+        state.pick.ids = [];
+        render();
+        return;
+      }
+      var pm = e.target.closest && e.target.closest("[data-pb-meal]");
+      if (pm) {
+        state.pick.meal = pm.getAttribute("data-pb-meal");
+        renderPickBar();
+        return;
+      }
+      if (e.target.id === "pick-clear") {
+        state.pick.ids = [];
+        render();
+        return;
+      }
+      if (e.target.id === "pick-add") { addPicked(); return; }
+    });
     // 統計頁長條 → 直接跳到那一天的今日頁（不用一天一天按 ‹ ›）
     view.addEventListener("click", function (e) {
-      var col = e.target.closest && e.target.closest(".bar-col[data-day]");
+      var vsBtn = e.target.closest && e.target.closest("[data-ex-vs]");
+      if (vsBtn) { state.exVsOpen = !state.exVsOpen; render(); return; }
+      var bfBtn = e.target.closest && e.target.closest("[data-bf-open]");
+      if (bfBtn) {
+        state.bfOpen = !state.bfOpen; render();
+        var keep = document.querySelector(".bf-list, [data-bf-open]");
+        if (state.bfOpen && keep) keep.scrollIntoView({ block: "nearest" });
+        return;
+      }
+      var col = e.target.closest && e.target.closest(".bar-col[data-day], .mc-cell[data-day], .vs-day[data-day]");
       if (!col) return;
       var key = col.getAttribute("data-day");
       if (!key) return;
       state.day = key;
+      if (col.getAttribute("data-qfill") || col.getAttribute("data-blank")) {
+        // 從「有動但沒記」或月曆空白格點進來 → 今日頁直接開快填
+        state.quickFill = key;
+        state.qfMeal = null;
+        state.quickFillFrom = location.hash || "#/stats";
+      }
       if (location.hash === "#/today") render();
       else location.hash = "#/today";
       toast("正在看 " + dayLabel(key));
@@ -6024,6 +7885,7 @@
     loadFavs();
     loadProfile();
     loadLabs();
+    loadTags();
     loadCustom();
     loadMyDishes();
     loadSets();
@@ -6031,9 +7893,7 @@
     view.innerHTML = '<div class="empty"><b>正在載入食物資料…</b>第一次開啟需要幾秒鐘。</div>';
     Promise.all([loadData(), loadPortionTable(), loadDishes()]).then(function () {
       if (state.dataError) {
-        view.innerHTML = '<div class="empty"><b>資料載入失敗</b>' +
-          "請確認 data/foods.json 存在且路徑正確。<br><br>" +
-          '<span class="small">' + esc(String(state.dataError)) + "</span></div>";
+        view.innerHTML = dataErrorHtml();
         return;
       }
       mergeCustom();
@@ -6041,7 +7901,8 @@
       var fixedS = backfillSugar();
       if (fixedS) toast("已幫舊紀錄補上糖量：" + fixedS + " 筆");
       if (!location.hash) {
-        location.hash = "#/search";
+        var sr = state.profile.startRoute;
+        location.hash = sr === "today" ? "#/today" : (sr === "ex" ? "#/ex" : "#/search");
       }
       render();
     });
