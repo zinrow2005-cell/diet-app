@@ -1281,3 +1281,180 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
 .qf-item:has(input:checked) { background: var(--accent-soft); border-radius: 8px; }
 
 .qf-pre { margin: 0 0 8px; color: var(--accent); }
+
+/* ---------- 圖表：體重趨勢／飲水（v74） ---------- */
+.trend-svg { display: block; width: 100%; height: auto; }
+.wsum { display: flex; gap: 8px; margin-top: 10px; }
+.wsum > div { flex: 1; text-align: center; background: #f7faf8; border-radius: 10px; padding: 8px 6px; }
+.wsum b { display: block; font-size: 16px; font-variant-numeric: tabular-nums; }
+.wsum span { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; line-height: 1.3; }
+.wbar { display: block; height: 6px; border-radius: 3px; background: #eef2f0; overflow: hidden; }
+.wbar > i { display: block; height: 100%; border-radius: 3px; }
+.water-hero .water-bar { margin-top: 10px; }
+.wt-edit { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+
+/* 檢驗 × 體重對照表 */
+.lab-dual-tb{width:100%;border-collapse:collapse;font-size:13px;margin-top:2px}
+.lab-dual-tb th{font-size:11px;color:var(--muted);font-weight:600;text-align:left;padding:6px 4px;border-bottom:1px solid #eef1ef}
+.lab-dual-tb td{padding:7px 4px;border-bottom:1px solid #f4f6f5;font-variant-numeric:tabular-nums}
+.lab-dual-tb tr:last-child td{border-bottom:0}
+
+/* 檢驗前 30 天資訊條 */
+.lab-dual-tb tr.lab-main td{border-bottom:0;padding-bottom:4px}
+.lab-dual-tb tr.lab-win td{padding:0 4px 10px;border-bottom:1px solid #f4f6f5}
+.lab-dual-tb tr.lab-win:last-child td{border-bottom:0}
+.lw{display:flex;flex-wrap:wrap;gap:4px 10px;background:#f6f8f7;border-radius:8px;padding:7px 9px;font-size:11.5px;line-height:1.6;color:#4a5450}
+.lw-h{flex-basis:100%;font-size:10.5px;color:#7d8a84;letter-spacing:.02em}
+.lw-i{white-space:nowrap}
+.lw-i b{color:#22302b}
+
+/* 檢驗前 30 天逐日熱量條 */
+.lw-chart{flex-basis:100%;margin-top:7px}
+.lw-chart svg{display:block;width:100%;height:56px}
+.lw-leg{flex-basis:100%;margin-top:5px;font-size:10.5px;color:#7d8a84;line-height:1.9}
+.lw-leg i{display:inline-block;width:8px;height:8px;border-radius:2px;margin:0 3px 0 8px;vertical-align:-1px}
+.lw-leg i:first-child{margin-left:0}
+
+.lw-ax{flex-basis:100%;margin-top:3px;font-size:9.5px;color:#98a29d;text-align:center}
+@media (min-width:761px){
+  .trend-svg{display:block;height:236px;width:auto;max-width:100%;margin:0 auto}
+}
+
+/* 星期分布 */
+.lwd{flex-basis:100%;display:flex;gap:4px;margin-top:5px;align-items:flex-end}
+.lwd-c{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px}
+.lwd-c i{font-style:normal;font-size:10px;color:#7d8a84}
+.lwd-bar{width:100%;height:34px;background:#f0f2f1;border-radius:3px;display:flex;align-items:flex-end;overflow:hidden}
+.lwd-bar b{display:block;width:100%;border-radius:3px 3px 0 0}
+.lwd-c u{text-decoration:none;font-size:10px;color:#4a5450;font-variant-numeric:tabular-nums}
+.lwd-c.hi i{color:#22302b;font-weight:700}
+.lwd-c.hi u{color:#22302b;font-weight:700}
+@media (min-width:761px){ .lwd{max-width:520px} .lw-chart svg{max-width:640px} }
+
+/* 最該看的 N 天 */
+.top-list{margin-top:2px}
+.top-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #f1f4f2}
+.top-row:last-child{border-bottom:0;padding-bottom:2px}
+.top-row .vs-day{white-space:nowrap;flex:none}
+.top-sub{flex:1;min-width:0;font-size:12px;line-height:1.6;color:#4a5450}
+.top-sub b{font-variant-numeric:tabular-nums;color:#22302b}
+.top-go{flex:none;font-size:12px;color:var(--accent);white-space:nowrap}
+
+/* 上榜日拆開看 */
+.top-row.open .top-go{color:#0f7b5f}
+.top-open{padding:0 0 10px;border-bottom:1px solid #f1f4f2}
+button.top-go{background:none;border:0;padding:0;cursor:pointer;font:inherit}
+
+.top-open .top-vs{margin:7px 0 0;color:#3c4a45;line-height:1.6}
+.top-open .top-vs b{color:#22302b;font-variant-numeric:tabular-nums}
+
+/* toast 兩行版（加入後順便講「這餐比你平常多」） */
+.toast.multi { border-radius: 18px; white-space: pre-line; line-height: 1.5;
+  padding: 12px 16px; max-width: 92vw; }
+
+/* 今日頁：每餐標題旁的「比平常多／少」常駐小字 */
+.meal-head > span:first-child { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.meal-vs { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
+.meal-vs.up { color: #8a4b12; background: #fdf0e0; }
+.meal-vs.down { color: #1b6b4b; background: #e9f4ee; }
+
+/* 今日頁：「比平常多／少」展開面板 */
+.meal-vs { cursor: pointer; border: 0; font-family: inherit; }
+.meal-vs .mv-care { font-size: 9px; margin-left: 3px; opacity: .75; }
+.mv-panel { background: #fbfdfc; border: 1px dashed var(--line); border-radius: 12px;
+  padding: 10px 12px; margin: 2px 0 8px; }
+.mv-lead { font-size: 13px; font-weight: 700; margin: 0 0 6px; }
+.mv-lead .mv-ref, .mv-row .mv-ref { font-weight: 400; color: var(--muted); font-size: 11.5px; }
+.mv-rows { display: grid; gap: 4px; margin: 0 0 8px; }
+.mv-row { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; }
+.mv-row > span:first-child { color: var(--muted); min-width: 44px; }
+.mv-row b { font-weight: 700; }
+.mv-row b.up { color: #b1601a; }
+.mv-row b.down { color: #1b6b4b; }
+.mv-hint { font-size: 12px; color: var(--muted); margin: 0 0 6px; }
+.mv-fills { display: flex; flex-wrap: wrap; gap: 6px; }
+.mv-fill { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  border: 1px solid var(--line); background: #fff; color: var(--accent);
+  border-radius: 10px; padding: 6px 10px; font-size: 12.5px; font-weight: 700; line-height: 1.3; }
+.mv-fill span { font-weight: 400; color: var(--muted); font-size: 11px; }
+.mv-fill:active { background: var(--accent-soft); }
+
+@media (min-width: 761px) {
+  .mv-panel { max-width: 760px; }
+}
+
+/* 統計頁：一直以來的缺口 */
+.hg-row { display: flex; align-items: baseline; gap: 4px 8px; padding: 6px 0;
+  border-top: 1px solid var(--line); font-size: 13px; flex-wrap: wrap; }
+.hg-row:first-of-type { border-top: 0; }
+.hg-meal { font-weight: 700; min-width: 40px; }
+.hg-main { flex: 1 1 auto; min-width: 0; }
+.hg-main b { color: #b1601a; }
+.hg-wd { color: var(--muted); font-size: 11.5px; }
+
+/* 今日頁：連續偏低的不彈窗提醒 */
+.mv-low { background: #fdf6e9; border-left: 3px solid #e2b374; border-radius: 8px;
+  padding: 6px 10px; margin: 6px 0 8px; font-size: 12px; color: #7a5b13; line-height: 1.45; }
+.meal-empty .mv-low { margin-top: 2px; }
+/* 統計頁缺口卡：一鍵補今天 */
+.hg-fill { border: 1px solid var(--line); background: #fff; color: var(--accent);
+  border-radius: 8px; padding: 4px 9px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.hg-fill:active { background: var(--accent-soft); }
+
+/* 統計頁：習慣時間表 */
+.hp-row { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap;
+  padding: 8px 0; border-top: 1px solid var(--line); }
+.hp-row:first-of-type { border-top: 0; }
+.hp-main { flex: 1 1 190px; font-size: 13px; line-height: 1.45; }
+.hp-main .tiny { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+
+/* 今日頁：週末先講好 */
+.card.prep { border-left: 3px solid #2f7fd4; }
+.card.prep .card-title { margin-bottom: 6px; }
+.card.prep .hg-fill { margin-top: 8px; }
+
+/* 先講好（v92）：設定頁的日期／場合欄在桌機不要拉滿整個寬度 */
+@media (min-width: 761px) {
+  #occ-date, #occ-note, #occ-add { max-width: 420px; }
+  #occ-kind { max-width: 700px; }
+}
+
+/* 聚餐後回彈（v93） */
+.bn-row { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.bn-row:last-of-type { border-bottom: 0; }
+.bn-name { min-width: 150px; font-weight: 600; }
+.bn-num { color: var(--ink-2); }
+.bn-d { color: var(--ink-3); }
+@media (max-width: 760px) { .bn-row .bn-num:last-child { flex: 1 1 100%; } }
+
+/* 吃多之後（v96）：三行摘要 + 展開細節 */
+.card.afterbig { padding-bottom: 8px; }
+.ab-row { display: flex; align-items: flex-start; gap: 12px; width: 100%; background: none; border: 0;
+  border-top: 1px solid var(--line); padding: 11px 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.ab-row:first-of-type { border-top: 0; }
+.ab-k { flex: 0 0 auto; min-width: 104px; font-weight: 600; font-size: 14px; }
+.ab-v { flex: 1; font-size: 13px; color: var(--ink-2); font-weight: 600; }
+.ab-v em { display: block; font-style: normal; font-weight: 400; font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+.ab-arrow { color: var(--ink-3); font-size: 16px; line-height: 1.1; transition: transform .15s; }
+.ab-row[aria-expanded="true"] .ab-arrow { transform: rotate(90deg); }
+.ab-body { border-top: 1px solid var(--line); padding: 10px 0 4px; margin-bottom: 4px; }
+@media (max-width: 400px) { .ab-k { min-width: 92px; } }
+
+/* 統計頁分段跳轉條（v97） */
+.statsnav, .bodynav { position: sticky; top: 47px; z-index: 12; display: flex; gap: 6px; overflow-x: auto;
+  padding: 8px 26px 10px 2px; margin: -4px 0 6px; background: var(--bg); scrollbar-width: none;
+  scroll-snap-type: x proximity; }
+.statsnav::-webkit-scrollbar, .bodynav::-webkit-scrollbar { display: none; }
+.statsnav button, .bodynav button { scroll-snap-align: start; flex: 0 0 auto; font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; }
+.statsnav button:active, .bodynav button:active { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.sec { scroll-margin-top: 108px; }
+@media (min-width: 761px) {
+  .statsnav, .bodynav { flex-wrap: wrap; overflow: visible; top: 51px; padding-right: 2px; }
+  .sec { scroll-margin-top: 116px; }
+}
+
+/* 目前所在區塊的標籤（v98） */
+.statsnav button[aria-current="true"], .bodynav button[aria-current="true"] {
+  background: var(--accent-soft); color: var(--accent); border-color: rgba(15, 123, 95, .28); font-weight: 600;
+}
