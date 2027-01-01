@@ -113,6 +113,9 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
 }
 .food .fav[aria-pressed="true"] { color: #e8a80d; }
 .food .fav:hover { color: #e8a80d; }
+.fav-tip-line {
+  color: var(--muted); font-size: 12.5px; line-height: 1.5; margin: 12px 2px 2px;
+}
 .fav-tip {
   border: 1px dashed var(--line); border-radius: 12px; padding: 10px 12px;
   color: var(--muted); font-size: 12.5px; line-height: 1.5;
@@ -192,10 +195,13 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
 
 .macros { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 14px; }
 @media (min-width: 560px) { .macros { grid-template-columns: repeat(4, 1fr); } }
-.macro { background: #fafcfb; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; text-align: left; }
+.macro { background: #fafcfb; border: 1px solid var(--line); border-radius: 10px; padding: 6px 9px; text-align: left; }
+.macro-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.macro-val { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.macro-val small { font-size: 10.5px; font-weight: 400; color: #6b7873; }
 .macro-label { font-size: 11px; color: var(--muted); }
 .macro-value { font-size: 16px; font-weight: 700; }
-.macro-bar { height: 4px; border-radius: 999px; background: #edf1ee; margin-top: 6px; overflow: hidden; }
+.macro-bar { height: 3px; margin-top: 5px; border-radius: 999px; background: #edf1ee; overflow: hidden; }
 .macro-bar > i { display: block; height: 100%; border-radius: 999px; }
 
 .meal { margin-bottom: 12px; }
@@ -247,6 +253,7 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
 .bars.month .bar-col > .bar-label { font-size: 9px; height: 12px; }
 .bars.month .bar-col > .bar-value { display: none; }
 .goal-line-note { font-size: 11px; color: var(--muted); text-align: right; margin-top: 4px; }
+.goal-line-note.center { text-align: center; }
 .card-sub { font-size: 12px; color: var(--muted); margin: -6px 0 10px; }
 .badge { display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 999px;
   background: var(--accent-soft); color: #0b5c47; vertical-align: 2px; margin-left: 4px; }
@@ -609,6 +616,12 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
 .meal-head { flex-wrap: wrap; gap: 6px; }
 .meal-head-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .meal-head-right .mini-btn { margin-left: 0; }
+.meal-more {
+  flex: 0 0 auto; border: 1px solid var(--line); background: #fbfdfc; border-radius: 8px;
+  width: 30px; height: 26px; font-size: 15px; line-height: 1; color: var(--muted); cursor: pointer;
+  padding: 0 0 6px;
+}
+.meal-more:active { background: var(--accent-soft); color: var(--accent); }
 .set-row { display: flex; align-items: center; gap: 8px; padding: 9px 0;
   border-bottom: 1px solid var(--line); }
 .set-row:last-child { border-bottom: 0; }
@@ -767,6 +780,14 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
 .bal-row b.ok { color: var(--accent); }
 .bal-row b.hi { color: var(--kcal); }
 .balance .small { text-align: left; }
+.bal-line { align-items: baseline; gap: 8px; }
+.bal-line > span { flex: 0 0 auto; }
+.bal-line > b { flex: 1 1 auto; text-align: right; white-space: nowrap; }
+.bal-tog {
+  flex: 0 0 auto; border: 0; background: none; padding: 2px 0 2px 6px;
+  color: var(--accent); font-size: 12px; cursor: pointer; text-decoration: underline;
+}
+.bal-more { margin-top: 6px; }
 
 /* ---------- 體重 × 熱量對照 ---------- */
 .wchart.dchart { height: 150px; }
@@ -1441,20 +1462,555 @@ button.top-go{background:none;border:0;padding:0;cursor:pointer;font:inherit}
 @media (max-width: 400px) { .ab-k { min-width: 92px; } }
 
 /* 統計頁分段跳轉條（v97） */
-.statsnav, .bodynav { position: sticky; top: 47px; z-index: 12; display: flex; gap: 6px; overflow-x: auto;
-  padding: 8px 26px 10px 2px; margin: -4px 0 6px; background: var(--bg); scrollbar-width: none;
-  scroll-snap-type: x proximity; }
-.statsnav::-webkit-scrollbar, .bodynav::-webkit-scrollbar { display: none; }
+.statsnav, .bodynav { position: sticky; top: 47px; z-index: 12;
+  padding: 8px 0 10px; margin: -4px 0 6px; background: var(--bg); }
+.sn-scroll { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+  scroll-snap-type: x proximity; padding-right: 26px; padding-left: 2px; }
+.sn-scroll::-webkit-scrollbar { display: none; }
 .statsnav button, .bodynav button { scroll-snap-align: start; flex: 0 0 auto; font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 999px;
   border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; }
 .statsnav button:active, .bodynav button:active { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 .sec { scroll-margin-top: 108px; }
 @media (min-width: 761px) {
-  .statsnav, .bodynav { flex-wrap: wrap; overflow: visible; top: 51px; padding-right: 2px; }
+  .statsnav, .bodynav { top: 51px; }
+  .sn-scroll { flex-wrap: wrap; overflow: visible; padding-right: 2px; }
   .sec { scroll-margin-top: 116px; }
 }
 
 /* 目前所在區塊的標籤（v98） */
 .statsnav button[aria-current="true"], .bodynav button[aria-current="true"] {
   background: var(--accent-soft); color: var(--accent); border-color: rgba(15, 123, 95, .28); font-weight: 600;
+}
+
+/* 檢驗歷史趨勢圖（v100） */
+.lt-grid { display: grid; gap: 14px; margin-top: 6px; }
+.lt { border: 1px solid #eef2ef; border-radius: 12px; padding: 10px 12px 4px; background: #fff; }
+.lt-head { display: flex; align-items: baseline; gap: 6px; }
+.lt-name { font-size: 13px; font-weight: 700; }
+.lt-unit { font-size: 11px; color: #95a29c; }
+.lt-badge { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+.lt-badge.out { background: #fdf1e3; color: #b56a12; }
+.lt-now { margin-left: auto; font-size: 17px; font-weight: 700; }
+.lt-now.out { color: var(--kcal); }
+.lt-meta { font-size: 11.5px; color: var(--muted); margin: 2px 0 4px; line-height: 1.5; }
+.lt-svg { width: 100%; height: auto; display: block; }
+.lt-t { font-size: 9px; fill: #8d9a94; }
+.lt-t.lt-num { font-weight: 700; fill: #0f7b5f; font-size: 10px; }
+@media (min-width: 900px) { .lt-grid { grid-template-columns: 1fr 1fr; gap: 16px; } }
+
+/* ---------- v101：今日頁精簡備份條 ---------- */
+.backup-line {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin: 10px 0 0; padding: 7px 12px; border-radius: 10px;
+  background: #fdf6e7; border: 1px solid #f1e2c2;
+  font-size: 12px; color: #8a6a2f; line-height: 1.45;
+}
+.bl-ico { font-size: 13px; flex: none; }
+.bl-txt { flex: 1; min-width: 150px; }
+.bl-link {
+  flex: none; font: inherit; font-size: 12px; font-weight: 700; color: #8a6a2f;
+  background: none; border: 0; padding: 2px 6px; border-radius: 8px; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 2px;
+}
+.bl-link:active { background: #f5e9cf; }
+.bl-link.mute { font-weight: 400; color: #a3894f; }
+
+/* 菜單頁「這天已經記了 N 筆」是狀態，不是按鈕 */
+.plan-rec { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); text-align: center; }
+
+/* 手機：跳轉條右邊被切時給漸層，提示可以往右滑；捲到底就收掉 */
+@media (max-width: 899px) {
+  .statsnav:not(.at-end) .sn-scroll, .bodynav:not(.at-end) .sn-scroll {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 34px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 calc(100% - 34px), transparent 100%);
+  }
+}
+@media (min-width: 900px) {
+  /* 桌機寬螢幕時「吃 − 目標／對體重的影響」被拉成一左一右很遠，限寬置中 */
+  .balance { max-width: 560px; margin-left: auto; margin-right: auto; }
+}
+
+/* v101：分類標籤手機也換行（原本手機橫向滑動，後面的分類會被切一半看不到） */
+.chips:not(.wrap) { flex-wrap: wrap; overflow-x: visible; padding-bottom: 0; }
+
+/* ---------- v102：今日頁「一行摘要」小卡（喝水／體重／運動） ---------- */
+.card.mini { padding: 0; overflow: hidden; }
+.mini-head {
+  display: flex; align-items: center; gap: 7px; width: 100%;
+  padding: 11px 14px; min-height: 46px; background: none; border: 0;
+  font: inherit; color: var(--text); text-align: left; cursor: pointer;
+}
+.mini-head:active { background: #f4f9f6; }
+.mini-ico { font-size: 15px; flex: none; }
+.mini-title { font-size: 13px; font-weight: 700; flex: none; }
+.mini-val { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; flex: none; }
+.mini-tail { font-size: 12px; color: var(--muted); margin-left: 2px; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-sign { margin-left: auto; flex: none; font-size: 15px; font-weight: 700; color: var(--accent);
+  width: 22px; text-align: center; }
+.mini-body { padding: 0 14px 14px; }
+.mini-body .water-top { margin-top: 0; }
+.mini-body .btn.ex-jump { margin-top: 10px; }
+@media (min-width: 900px) {
+  .mini-head { min-height: 44px; }
+  .mini-sign { font-size: 14px; }
+}
+/* 展開後不要再把同一個數字講一次（標題列已經有 1450 / 2000） */
+#mini-water .mini-body .water-top { display: none; }
+#mini-water .mini-body .water-bar { margin-top: 4px; }
+#ex-card .mini-body .water-top { display: none; }
+#ex-card .mini-body .ex-week { margin-top: 2px; }
+/* ---------- 統計：逐日熱量（SVG 版，週視圖） ---------- */
+.kcal-svg { display: block; width: 100%; height: auto; margin: 4px 0 0; }
+.kcal-svg .k-grid { stroke: #eef2ef; stroke-width: 1; }
+.kcal-svg .k-ytick { font-size: 9px; fill: #9aa5a0; }
+.kcal-svg .k-goal { stroke: #bfcdc5; stroke-width: 1; stroke-dasharray: 4 4; }
+.kcal-svg .k-goal-t { font-size: 9px; fill: #7d8a84; }
+.kcal-svg .k-val { font-size: 9.5px; font-weight: 600; fill: #5d6b65; }
+.kcal-svg .k-x { font-size: 9.5px; fill: #8a9691; }
+.kcal-svg .kbar { cursor: pointer; }
+.kcal-svg .kbar:hover rect:last-of-type { opacity: .82; }
+/* ---------- 運動：最近做過 ---------- */
+.ex-recent { margin: 0 0 12px; padding: 12px 14px; align-self: start; }
+.ex-recent-t { font-size: 12px; color: var(--muted); margin: 0 0 6px; }
+.ex-recent-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.ex-rc {
+  border: 1px solid var(--line); background: #fbfdfc; border-radius: 999px;
+  padding: 8px 13px; font-size: 14px; color: var(--text); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.ex-rc small { font-size: 11px; color: var(--muted); }
+.ex-rc:active { background: var(--accent-soft); border-color: var(--accent); }
+.ex-recent-note { font-size: 11px; color: var(--muted); margin: 8px 2px 0; }
+@media (min-width: 1000px) {
+  /* 運動頁：最近做過收成 hero 下面的一條細列，不佔掉左欄一整格 */
+  #ex-page > .card.ex-recent { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 8px 16px; }
+  #ex-page > .card.ex-recent .ex-recent-t { margin: 0; white-space: nowrap; }
+  #ex-page > .card.ex-recent .ex-recent-row { margin: 0; }
+  #ex-page > .card.ex-recent .ex-recent-note { margin: 0 0 0 auto; text-align: right; }
+}
+/* ---- 今日頁：兩餐以上還沒記，收成一列 chip（v108） ---- */
+.meal-empty-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+  padding: 11px 14px;
+}
+.meal-empty-row .mer-t { font-size: 13px; font-weight: 700; color: var(--text); }
+.meal-empty-row .mer-t { font-size: 12px; color: #9aa8a2; }
+.meal-empty-row .mer-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.meal-chip {
+  border: 1px solid var(--line); background: #fbfdfc; border-radius: 999px;
+  padding: 6px 12px; font-size: 13px; color: var(--text); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.meal-chip i { font-style: normal; color: var(--accent); font-weight: 600; }
+.meal-chip:active { background: var(--accent-soft); border-color: var(--accent); }
+.meal-empty-row .mer-hint { font-size: 11px; color: var(--muted); margin-left: auto;
+  flex: 1 1 140px; min-width: 0; }
+@media (max-width: 559px) {
+  .meal-empty-row .mer-hint { margin-left: 0; flex-basis: 100%; }
+}
+/* v109：常用組合／蛋白質／最近常吃 也走 mini 一行摘要 */
+#mini-prot.mini .mini-title, #mini-sets.mini .mini-title, #mini-freq.mini .mini-title { font-size: 13px; }
+#mini-prot .mini-body .prot-row:first-of-type { border-top: none; }
+#mini-sets .mini-body .set-list { margin-top: 2px; }
+#mini-freq .mini-body .freq-row { margin-top: 2px; }
+@media (min-width: 1000px) {
+  /* 這三張已經很矮，兩欄並排即可，不用橫跨整列 */
+  .route-today > .card.sets { grid-column: auto; }
+}
+@media (min-width: 1000px) {
+  /* 桌機欄位較窄，這句說明改由 chip 的 title 提示，免得擠成兩行 */
+  .meal-empty-row .mer-hint { display: none; }
+}
+/* ---- 統計頁：一眼結論（日均／目標差／有記幾天／跟上一段比） v110 ---- */
+.stat-verdict {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px;
+  padding: 10px 12px; margin: 0 0 12px;
+  background: #f6faf8; border: 1px solid #e2ede7; border-radius: 12px;
+}
+.stat-verdict .sv-main { font-size: 13px; color: var(--muted); display: inline-flex; align-items: baseline; gap: 3px; }
+.stat-verdict .sv-main b { font-size: 24px; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; }
+.stat-verdict .sv-main small { font-size: 12px; color: var(--muted); }
+.stat-verdict.empty .sv-main { font-size: 15px; font-weight: 700; color: var(--text); }
+.stat-verdict .sv-meta { font-size: 12px; color: var(--muted); }
+.stat-verdict .sv-delta { margin-left: auto; font-size: 12px; font-weight: 700; color: var(--muted);
+  background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; }
+.stat-verdict .sv-delta.ok { color: #0f7b5f; border-color: #bfe3d5; background: #eefaf5; }
+.stat-verdict .sv-delta.hi { color: #b8621b; border-color: #f0d4bd; background: #fff6ee; }
+@media (max-width: 559px) {
+  .stat-verdict .sv-delta { margin-left: 0; }
+}
+/* ---- 統計頁分段收合（v111） ---- */
+.sec-head {
+  display: flex; align-items: baseline; gap: 10px; width: 100%;
+  padding: 12px 14px; margin: 0 0 0;
+  background: #fff; border: 1px solid var(--line); border-radius: 14px;
+  font: inherit; color: var(--text); text-align: left; cursor: pointer;
+}
+.sec-head:active { background: #f6faf8; }
+.sec-head .sec-t { font-size: 14px; font-weight: 800; flex: none; }
+.sec-head .sec-s { font-size: 12px; color: var(--muted); min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sec-head .sec-sign { margin-left: auto; flex: none; font-size: 15px; font-weight: 700; color: var(--accent); }
+.sec-body { margin-top: 10px; }
+.sec-body[hidden] { display: none; }
+@media (max-width: 559px) {
+  .sec-head { flex-wrap: wrap; gap: 4px 10px; }
+  .sec-head .sec-s { flex: 1 1 100%; white-space: normal; }
+  .sec-head .sec-sign { position: absolute; right: 16px; }
+  .sec-head { position: relative; }
+}
+
+/* ===== v113：統計頁摘要四格 KPI ===== */
+.kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:2px 0 10px}
+@media (max-width:559px){.kpi{grid-template-columns:repeat(2,1fr)}}
+.kpi-i{background:#f4f8f6;border-radius:12px;padding:10px 11px;min-width:0}
+.kpi-i b{display:block;font-size:22px;line-height:1.15;color:#14342a;letter-spacing:-.4px;font-variant-numeric:tabular-nums}
+.kpi-i span{display:block;font-size:12px;color:#5c6b66;margin-top:3px;line-height:1.35}
+.kpi-i span i{display:block;font-style:normal;font-size:11px;color:#8b9994;margin-top:1px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi-i.hi b{color:#b5761a}
+.sum-more{display:block;width:100%;text-align:center;background:none;border:0;border-top:1px solid #edf1ef;margin:2px 0 0;padding:10px 0 2px;color:var(--accent);font:inherit;font-size:13px;cursor:pointer}
+.sum-more:hover{text-decoration:underline}
+.sum-rows{padding-top:2px}
+
+/* ===== v114：今日頁 hero 改成「已吃 / 還能吃」兩個主角數字 ===== */
+.hero-duo{display:flex;align-items:baseline;justify-content:center;gap:20px;margin:2px 0 4px;flex-wrap:wrap}
+.hd-i{min-width:0}
+.hd-i span{display:block;font-size:12px;color:#5c6b66;margin-bottom:2px}
+.hd-i b{font-size:30px;font-weight:800;letter-spacing:-.02em;line-height:1.05;color:#14342a;font-variant-numeric:tabular-nums}
+.hd-i i{font-style:normal;font-size:12px;font-weight:600;color:var(--muted);margin-left:3px}
+.hd-i.main b{font-size:40px;color:#0f7b5f}
+.hd-i.main.over b{color:#b5761a}
+.hero-cap{font-size:12.5px;color:var(--muted);margin-top:2px}
+.macros.three{grid-template-columns:1fr;gap:0;margin-top:12px;border-top:1px solid #edf1ef;padding-top:4px}
+.macros.three .macro{background:none;border:0;border-radius:0;padding:7px 2px 8px;border-bottom:1px solid #f2f5f3}
+.macros.three .macro:last-child{border-bottom:0}
+.macros.three .macro-bar{height:4px;margin-top:6px}
+@media (min-width:560px){
+  .macros.three{gap:10px;border-top:0;padding-top:0}
+  .macros.three .macro{background:#fafcfb;border:1px solid var(--line);border-radius:10px;padding:6px 9px}
+}
+@media (min-width:560px){.macros.three{grid-template-columns:repeat(3,1fr)}}
+@media (max-width:380px){.hd-i.main b{font-size:34px}.hd-i b{font-size:26px}}
+@media (min-width:1000px){
+  .hd-i b{font-size:34px}
+  .hd-i.main b{font-size:48px}
+  .hero-duo{gap:28px}
+}
+.balance{max-width:560px;margin-left:auto;margin-right:auto}
+
+/* ===== v115：今日頁中段四張 mini 收成一張「接下來」卡 ===== */
+.next-card{padding-top:4px;padding-bottom:2px}
+.next-title{font-size:12px;font-weight:700;color:#6b7873;letter-spacing:.04em;margin:8px 2px 2px}
+.next-row{border-top:1px solid #eef2f0;padding:2px 0}
+.next-row .mini-head{margin:0;padding:8px 0}
+.next-row .mini-body{padding:0 0 10px}
+.next-row:first-of-type{border-top:0}
+@media (min-width:1000px){
+  #view > .next-card{grid-column:1/-1}
+  .next-card .next-row .mini-body{padding-bottom:12px}
+}
+
+/* ===== v117：每日標籤收進「接下來」卡 ===== */
+#mini-tags .tag-strip{margin:2px 2px 4px;padding:0}
+
+/* ---------- v118：今日頁四餐收成同一張卡（一列一餐，點開才看明細） ---------- */
+.meals-card { padding: 2px 14px 6px; }
+.meals-card .mrow { border-top: 1px solid var(--line); display: block; padding: 0; }
+.meals-card .mrow:first-child { border-top: 0; }
+.mr-head {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 11px 0; margin: 0; background: none; border: 0;
+  font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.mr-head.plain { cursor: default; }
+.mr-name { flex: 0 0 auto; font-weight: 700; font-size: 15.5px; }
+.mr-sub {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; font-size: 12.5px; color: var(--muted);
+}
+.mr-kcal {
+  flex: 0 0 auto; font-size: 14px; font-weight: 600; color: var(--kcal);
+  font-variant-numeric: tabular-nums;
+}
+.mr-tog {
+  flex: 0 0 auto; width: 18px; text-align: center; font-size: 15px;
+  line-height: 1; color: var(--accent);
+}
+.mr-body { padding: 0 0 6px; }
+.mr-body .entry {
+  display: grid; grid-template-columns: 1fr auto auto auto; align-items: center;
+  column-gap: 8px; row-gap: 1px; padding: 9px 10px;
+}
+.mr-body .entry-main { display: contents; }
+.mr-body .entry-name { grid-column: 1; grid-row: 1; }
+.mr-body .entry-kcal { grid-column: 2; grid-row: 1; }
+.mr-body .entry [data-edit] { grid-row: 1; }
+.mr-body .entry [data-del] { grid-row: 1; }
+.mr-body .entry-sub {
+  grid-column: 1 / -1; grid-row: 2; font-size: 12px; color: var(--muted); margin: 0;
+}
+.mr-body .meal-vs { margin: 0 2px 8px; }
+.mr-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+.mr-foot .meal-more { padding-bottom: 13px; }
+.mr-foot .mini-btn { padding: 4px 10px; }
+@media (min-width: 1000px) {
+  #view > .meals-card { grid-column: 1 / -1; }
+  .meals-card { padding: 4px 18px 8px; }
+  .mr-name { font-size: 16px; }
+  .mr-sub { font-size: 13px; }
+  .mr-head { padding: 12px 0; }
+}
+
+/* ---------- v119：順手記的「已完成」勾與第一次只開喝水 ---------- */
+.mini-done {
+  display: inline-block; margin-left: 5px; vertical-align: 1px;
+  font-size: 10.5px; font-weight: 700; line-height: 15px;
+  color: var(--accent); background: var(--accent-soft);
+  border-radius: 999px; padding: 0 5px;
+}
+@media (min-width: 1000px) {
+  #mini-water .mini-body { max-width: 620px; }
+  #mini-water .water-add input { max-width: 220px; }
+}
+
+/* ---------- v120：摘要四格多一行「上期是多少」 ---------- */
+.kpi-d { font-weight: 700; font-style: normal; display: inline; font-size: 11px; }
+.kpi-d.hi { color: #b5761a; }
+.kpi-d.ok { color: var(--accent); }
+
+/* ---------- v121：回診報表最上面的一句話摘要 ---------- */
+@media print {
+  .print-sheet .p-lead {
+    border: 1px solid #cfe0d6; border-left: 3px solid #2f8f67; border-radius: 3px;
+    background: #f6faf7; padding: 5px 8px 6px; margin: 0 0 9px; break-inside: avoid;
+  }
+  .print-sheet .p-lead-h {
+    display: block; font-size: 10px; font-weight: 700; color: #1b6b4b; margin-bottom: 2px;
+  }
+  .print-sheet .p-lead-i {
+    font-size: 9.8px; line-height: 1.5; margin: 0; color: #111;
+  }
+  .print-sheet .p-lead-i b {
+    display: inline-block; min-width: 11px; color: #2f8f67; font-weight: 700;
+  }
+}
+
+/* ---------- v122：今日頁最下面的「今天收尾」 ---------- */
+#today-close .next-row { border-top: 0; }
+.close-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.close-acts .mini-btn { padding: 6px 12px; }
+.close-acts .tiny { font-weight: 500; color: var(--muted); }
+.pl-acts .tiny{display:block;margin-top:5px;font-size:11.5px;color:#8a8f98;line-height:1.55}
+
+/* v128 回診前準備 */
+.vp .vp-row{display:flex;align-items:flex-start;gap:8px;padding:7px 0;border-top:1px solid var(--line,#eceeed)}
+.vp .vp-row:first-of-type{border-top:0}
+.vp-mark{flex:0 0 18px;height:18px;line-height:18px;text-align:center;border-radius:50%;font-size:11px;
+  background:#eef1f0;color:#8a8f98;margin-top:1px}
+.vp-row.ok .vp-mark{background:#e3f2ec;color:#0f7b5f}
+.vp-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
+.vp-main b{font-size:13.5px;font-weight:600;color:#22262b}
+.vp-main span{font-size:12px;color:#8a8f98;line-height:1.5}
+.vp .mini-btn{flex:0 0 auto;font-size:12px;padding:4px 9px;text-decoration:none}
+
+/* v129 這餐常吃（空的餐列裡的三個一鍵選項） */
+.mp-wrap{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 0 2px 4px}
+.mp-lb{font-size:11.5px;color:#98a09a}
+.mp-chip{display:inline-flex;align-items:baseline;gap:5px;border:1px solid #dde5e1;background:#fff;
+  color:#1f2a26;border-radius:14px;padding:5px 10px;font-size:12.5px;cursor:pointer;line-height:1.2}
+.mp-chip i{font-style:normal;font-size:11px;color:#8a8f98}
+.mp-chip:hover{border-color:#0f7b5f;color:#0f7b5f}
+@media (min-width:1000px){.mp-wrap{padding-left:6px}}
+
+/* v130 空的餐列：昨天這一餐整組貼上 */
+.mp-chip.mp-y{border-color:#dfeae4;background:#f6faf8;color:#1c4d3c}
+.mp-chip.mp-y i{color:#7d8781}
+
+/* v131 搜尋結果自己標「加了剛好／會超」 */
+.fit{display:inline-block;margin-left:6px;margin-right:2px;padding:1px 6px;border-radius:6px;font-size:11px;
+  font-weight:700;letter-spacing:.2px;vertical-align:1px;white-space:nowrap}
+.fit.ok{background:#e8f5ee;color:#17795a}
+.fit.over{background:#fdf0e3;color:#b4630f}
+.fit-note{margin:2px 0 8px;font-size:12px;color:#7d8781;line-height:1.5}
+.fit-note b{color:#14251d;font-size:13px}
+.fit-note.over{color:#b4630f}
+
+/* v132 蛋白質缺口 → 一鍵補上的組合 */
+.prot-combo{display:block;width:100%;text-align:left;border:1px solid #bfe0d0;background:#eff8f3;
+  border-radius:10px;padding:10px 12px;margin:0 0 10px;cursor:pointer;line-height:1.35}
+.prot-combo:hover{background:#e6f4ed}
+.prot-combo.over{border-color:#f0d3b4;background:#fdf4ea}
+.prot-combo .pc-t{display:block;font-size:14px;font-weight:700;color:#14523c}
+.prot-combo.over .pc-t{color:#8f5210}
+.prot-combo .pc-s{display:block;font-size:12px;color:#7d8781;margin-top:3px}
+.prot-or{margin:0 0 6px;color:#7d8781}
+@media(min-width:1000px){.prot-combo{max-width:620px}}
+
+/* v133 統計頁「最貴的 5 筆」 */
+.top-row{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;
+  border:0;border-top:1px solid #eef2f0;padding:10px 0;cursor:pointer;font:inherit;color:inherit}
+.top-row:first-of-type{border-top:0}
+.top-row:hover .tr-name{color:#17795a}
+.top-row:hover .tr-go{opacity:1}
+.tr-rank{flex:0 0 20px;font-size:12px;font-weight:700;color:#9aa5a0;text-align:center}
+.tr-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.tr-name{font-size:15px;font-weight:600;color:#14251d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tr-sub{font-size:12px;color:#7d8781;line-height:1.4}
+.tr-sub2{font-size:11px;color:#9aa5a0;line-height:1.4}
+.tr-val{flex:0 0 auto;font-size:15px;font-weight:700;color:#b5761a}
+.tr-val small{display:block;font-size:10px;font-weight:400;color:#9aa5a0;text-align:right}
+.tr-go{flex:0 0 auto;color:#17795a;font-size:18px;opacity:.35}
+
+/* v133 最貴的 5 樣：重複次數註記 */
+.tr-n{display:inline-block;margin-left:5px;padding:0 5px;border-radius:5px;background:#f1f5f3;
+  color:#5b6b64;font-size:11px;font-style:normal;font-weight:700;vertical-align:1px}
+
+/* v134 回顧某一天：一句結論 */
+.rev{margin-top:12px;border-left:3px solid #cfe6da}
+.rev-t{margin:0;font-size:15px;line-height:1.55;color:#14251d;font-weight:600}
+.rev-s{margin:6px 0 0;font-size:12px;color:#7d8781;line-height:1.5}
+.rev-tip{margin:8px 0 0;font-size:13px;color:#17795a;background:#eff8f3;border-radius:8px;
+  padding:8px 10px;line-height:1.5}
+
+/* v135 一週菜單：這週想怎麼吃 */
+.plan-mode{margin:0 0 6px;flex-wrap:wrap}
+.plan-mode .chip.on{background:var(--accent-soft);border-color:rgba(15,123,95,.35);color:var(--accent);font-weight:600}
+.plan-mode-tip{margin:4px 0 0;color:#7d8781}
+
+/* v136 照菜單吃 vs 實際吃 */
+#s-plan .rev-t{font-size:15px}
+
+/* v137 照菜單吃：換掉的那幾餐 + 一鍵改菜單 */
+.pf-list { margin-top: 12px; border-top: 1px solid var(--line, #e6e6e2); padding-top: 4px; }
+.pf-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line, #f0f0ec); }
+.pf-row:last-child { border-bottom: 0; }
+.pf-l { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pf-d { font-size: 12px; color: #8a8a80; }
+.pf-n { font-size: 13.5px; line-height: 1.45; }
+.pf-n s { color: #9b9b90; }
+.pf-r { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+.pf-k { font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: #4a7c59; }
+.pf-k.over { color: #c2521f; }
+.pf-btn { border: 1px solid #cfe0d5; background: #f2f8f4; color: #1f6f4a; font-size: 12.5px;
+  padding: 5px 10px; border-radius: 999px; white-space: nowrap; cursor: pointer; }
+.pf-btn:active { background: #e2efe7; }
+.pf-more { margin: 8px 0 0; font-size: 12px; color: #8a8a80; }
+@media (max-width: 560px) {
+  .pf-row { flex-wrap: wrap; }
+  .pf-r { flex-direction: row; align-items: center; width: 100%; justify-content: space-between; }
+}
+.pf-note { font-size: 11.5px; color: #9b9b90; max-width: 130px; text-align: right; line-height: 1.4; }
+
+/* v139 菜單偏好管理 */
+.pfm { margin-top: 10px; padding: 10px 12px; background: #f7faf8; border: 1px solid #e6efe9; border-radius: 12px; }
+.pfm-g + .pfm-g { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #e2e9e4; }
+.pfm-h { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: #5c6b60; letter-spacing: .04em; }
+.pfm-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
+.pfm-n { flex: 1 1 auto; min-width: 0; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pfm-tag { font-size: 10.5px; color: #1f6f4a; background: #e2f0e7; border-radius: 999px; padding: 1px 6px; }
+.pfm-c { flex: 0 0 auto; font-size: 12px; color: #8a8a80; font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; }
+.pfm-btn { flex: 0 0 auto; border: 1px solid #d7e5dc; background: #fff; color: #37503f; font-size: 12px;
+  border-radius: 999px; padding: 4px 9px; cursor: pointer; }
+.pfm-btn.on { background: #1f6f4a; border-color: #1f6f4a; color: #fff; }
+.pfm-btn.del { color: #9a6b5a; border-color: #ead9d2; }
+.pfm-acts { flex: 0 0 auto; display: flex; gap: 6px; }
+.pfm-tip { margin: 10px 0 0; font-size: 11.5px; line-height: 1.5; color: #8a8a80; }
+@media (max-width: 560px) {
+  .pfm-row { flex-wrap: wrap; row-gap: 4px; }
+  .pfm-n { flex: 1 1 auto; white-space: normal; }
+  .pfm-acts { flex: 0 0 auto; }
+}
+
+/* v140 照菜單吃：一鍵把換掉的餐都定進菜單 */
+.pf-all { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line, #f0f0ec); }
+.pf-all .btn { display: block; width: 100%; }
+.pf-all .pf-more { margin: 6px 0 0; }
+
+/* v143 今日頁：這一餐跟菜單的距離 */
+.pml { display: block; padding: 0 14px 8px; font-size: 12px; line-height: 1.55; color: #8a8a80; }
+.pml-tag { display: inline-block; font-size: 10.5px; color: #37503f; background: #eef3ef; border-radius: 4px;
+  padding: 1px 5px; margin-right: 6px; letter-spacing: .04em; vertical-align: 1px; }
+.pml-t { display: inline; }
+.pml.ok { color: #2c7a4b; }
+.pml.ok .pml-tag { background: #e2f0e7; color: #1f6f4a; }
+.pml b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.pml b.over { color: #c2521f; }
+.pml b.under { color: #3a7d5c; }
+.pml-btn { margin-left: auto; border: 1px solid #d7e5dc; background: #fff; color: #37503f;
+  font-size: 11.5px; border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
+.mp-chip.mp-plan { border-color: #cddfd4; background: #f2f8f4; color: #1f6f4a; }
+
+/* v144 今天收尾：跟菜單的總結 */
+.pc-line { color: #5f6f64; }
+#today-close .close-acts + .close-acts { margin-top: 6px; }
+
+/* ===== v145 統計頁：菜單執行力 逐日 × 逐餐 熱圖 ===== */
+.ph { margin: 10px 0 0; }
+.ph-row { display: flex; align-items: center; gap: 10px; padding: 3px 0; }
+.ph-row.is-today .ph-d { color: #1f6f4a; font-weight: 700; }
+.ph-d { flex: 0 0 68px; font-size: 11.5px; color: #78857c; font-variant-numeric: tabular-nums; }
+.ph-cells { display: flex; gap: 6px; flex: 0 0 auto; }
+.ph-c { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; font-size: 11px; font-style: normal; font-weight: 700; border: 1px solid transparent; }
+.ph-c.st-same { background: #d9efdc; color: #1f6f4a; border-color: #b9dfc0; }
+.ph-c.st-partial { background: #fbeccd; color: #8a6110; border-color: #f0d59a; }
+.ph-c.st-swapped { background: #f9ddd3; color: #a4492c; border-color: #efc3b3; }
+.ph-c.st-none { background: #f1f3f1; color: #9aa79d; border-color: #e2e6e2; }
+.ph-leg { margin: 8px 0 0; font-size: 11px; color: #78857c; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.ph-leg .ph-c { width: 18px; height: 18px; border-radius: 5px; font-size: 9.5px; margin-right: 2px; }
+.ph-tip { margin: 8px 0 0; font-size: 12.5px; color: #5c6b60; line-height: 1.65; }
+@media (min-width: 900px) {
+  .ph { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+  .ph-leg, .ph-tip { grid-column: 1 / -1; }
+}
+
+/* ===== v145：每一餐的照著率（堆疊長條） ===== */
+.pmb { margin: 10px 0 2px; }
+.pmb-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.pmb-m { flex: 0 0 40px; font-size: 12px; color: #5c6b60; }
+.pmb-bar { flex: 1 1 auto; display: flex; gap: 2px; height: 9px; border-radius: 999px; overflow: hidden; background: #eef1ee; }
+.pmb-s { display: block; height: 100%; }
+.pmb-s.st-same { background: #5fae74; }
+.pmb-s.st-partial { background: #e0b25c; }
+.pmb-s.st-swapped { background: #d97b5f; }
+.pmb-s.st-none { background: #cdd6cf; }
+.pmb-n { flex: 0 0 auto; font-size: 11.5px; color: #78857c; font-variant-numeric: tabular-nums; }
+.pmb-sw { display: inline-block; width: 12px; height: 12px; border-radius: 4px; margin-right: 3px; }
+.pmb-sw.st-same { background: #5fae74; }
+.pmb-sw.st-partial { background: #e0b25c; }
+.pmb-sw.st-swapped { background: #d97b5f; }
+.pmb-sw.st-none { background: #cdd6cf; }
+.pmb-row.is-full .pmb-n { color: #1f6f4a; font-weight: 600; }
+.pmb-part { font-style: normal; font-size: 10px; color: #8a6110; background: #fbeccd; border-radius: 999px; padding: 0 5px; margin-left: 4px; }
+
+/* ===== v146 今日頁：明天先看一眼 ===== */
+.tm-card .card-title { margin-bottom: 2px; }
+.tm-row { display: flex; align-items: baseline; gap: 8px; padding: 7px 0; border-top: 1px dashed #e6ece7; }
+.tm-row:first-of-type { border-top: 0; }
+.tm-m { flex: 0 0 34px; font-size: 12px; color: #5c6b60; }
+.tm-n { flex: 1 1 auto; min-width: 0; font-size: 13.5px; line-height: 1.5; }
+.tm-k { flex: 0 0 auto; font-size: 12.5px; color: #1f6f4a; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tm-tag { font-style: normal; font-size: 10px; color: #1f6f4a; background: #e2f0e7; border-radius: 999px; padding: 1px 6px; margin-left: 2px; }
+.tm-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.tm-note { font-size: 12px; color: #78857c; line-height: 1.5; }
+.tm-tag { white-space: nowrap; margin-right: 5px; }
+
+/* ===== v147 明天卡：蛋白質缺口一鍵補 ===== */
+.tm-card > .btn.secondary { margin-top: 10px; }
+.tm-card .tm-note { display: inline-block; }
+
+/* ===== v147 明天卡：用今天的 ===== */
+.tm-use { margin-left: 8px; font-size: 11.5px; color: #1f6f4a; background: #eef6f0; border: 1px solid #cfe3d5; border-radius: 999px; padding: 2px 8px; font-weight: 600; }
+.tm-src { font-style: normal; font-size: 11px; color: #8a968d; }
+
+/* v147 明天卡列改兩段式：第一段菜名＋熱量、第二段今天的紀錄＋按鈕 */
+.tm-row { flex-wrap: wrap; }
+.tm-main { flex: 1 1 auto; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.tm-main .tm-n { flex: 1 1 auto; min-width: 0; }
+.tm-sub { flex: 0 0 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0 0 42px; }
+@media (min-width: 900px) {
+  .route-today > .card.tm-card { grid-column: 1 / -1; }
+  .tm-card .tm-sub { padding-top: 3px; }
+  .tm-card .tm-row { padding: 8px 0; }
 }
