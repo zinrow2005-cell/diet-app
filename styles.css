@@ -122,9 +122,10 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
 }
 .food-main { flex: 1; min-width: 0; }
 .food-name {
-  font-weight: 600; font-size: 15px; display: block;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-weight: 600; font-size: 15px; display: flex; align-items: baseline;
+  overflow: hidden; white-space: nowrap;
 }
+.fn-txt { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .ntag {
   display: inline-block; margin-left: 6px; padding: 1px 5px; border-radius: 5px;
   font-size: 10.5px; font-weight: 600; line-height: 1.35; vertical-align: 1px;
@@ -134,8 +135,9 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
 .nt-sodium { background: #eef3fb; color: #2b5c9c; border-color: #cfdcef; }
 .nt-fat { background: #f5eefb; color: #7b3fa8; border-color: #e0d1ee; }
 .food-sub {
-  display: block; font-size: 12px; color: var(--muted);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  font-size: 12px; color: var(--muted); line-height: 1.42;
+  overflow: hidden; white-space: normal;
 }
 .food-kcal {
   display: flex; flex-direction: column; align-items: flex-end; flex: 0 0 auto;
@@ -247,7 +249,11 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
   width: 34px; height: 32px; font-size: 15px; color: var(--muted);
 }
 .period-nav button[disabled] { opacity: .35; }
-.bars.month { gap: 2px; height: 124px; }
+.bars.month { gap: 2px; height: 124px; position: relative; padding-left: 34px; }
+.bars-yax { position: absolute; left: 0; bottom: 0; top: 8px; width: 32px; font-size: 9px; color: var(--muted); pointer-events: none; }
+.bars-yax span { position: absolute; left: 0; width: 26px; text-align: right; transform: translateY(50%); background: #fff; }
+.bars-yax span.g { color: #b06fc9; font-weight: 700; }
+.bars-goal { position: absolute; left: 0; right: 0; border-top: 1px dashed #b06fc9; opacity: .85; pointer-events: none; }
 .bars.month .bar-col { gap: 0; }
 .bars.month .bar { border-radius: 3px 3px 1px 1px; }
 .bars.month .bar-col > .bar-label { font-size: 9px; height: 12px; }
@@ -1110,7 +1116,7 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
 }
 .quick-add:active { background: var(--accent); color: #fff; }
 @media (max-width: 420px) {
-  .food .food-name { max-width: 172px; }
+  .food .food-name { max-width: none; }
   .quick-add { width: 28px; height: 28px; font-size: 16px; }
 }
 
@@ -1192,8 +1198,8 @@ body { padding-bottom: calc(66px + var(--safe-bottom)); }
 .mc-cell.ok .mc-k { color: #0f7b5f; }
 .mc-cell.high { background: #fdf3e3; border-color: #f0d8ac; }
 .mc-cell.high .mc-k { color: #b5761a; }
-.mc-cell.over { background: #fbe9e2; border-color: #f0c3b1; }
-.mc-cell.over .mc-k { color: #c2521f; }
+.mc-cell.over { background: #f9ded4; border-color: #e8a98f; }
+.mc-cell.over .mc-k { color: #a8401a; }
 .mc-cell.none { background: #f7f9f8; border-style: dashed; }
 .mc-cell.none .mc-k { color: #b9c2be; }
 .mc-cell.future { background: #fcfdfc; border-color: #f0f3f1; opacity: .5; }
@@ -1519,11 +1525,17 @@ button.top-go{background:none;border:0;padding:0;cursor:pointer;font:inherit}
 .plan-rec { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); text-align: center; }
 
 /* 手機：跳轉條右邊被切時給漸層，提示可以往右滑；捲到底就收掉 */
-@media (max-width: 899px) {
-  .statsnav:not(.at-end) .sn-scroll, .bodynav:not(.at-end) .sn-scroll {
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 34px), transparent 100%);
-    mask-image: linear-gradient(to right, #000 calc(100% - 34px), transparent 100%);
-  }
+/* v154：手機改成兩排，最後一顆不會被切掉（原本是橫向滑動＋右邊漸層） */
+@media (max-width: 760px) {
+  .sn-scroll { flex-wrap: wrap; overflow: visible; padding-right: 0; padding-left: 0; scroll-snap-type: none; }
+  .statsnav button, .bodynav button { font-size: 12.5px; padding: 5px 9px; }
+  .statsnav, .bodynav { padding: 7px 0 8px; }
+  .sec { scroll-margin-top: 128px; }
+}
+@media (max-width: 360px) {
+  .sn-scroll { gap: 5px; }
+  .statsnav button, .bodynav button { font-size: 12px; padding: 4px 7px; }
+  .sec { scroll-margin-top: 152px; }
 }
 @media (min-width: 900px) {
   /* 桌機寬螢幕時「吃 − 目標／對體重的影響」被拉成一左一右很遠，限寬置中 */
@@ -2014,3 +2026,149 @@ button.top-go{background:none;border:0;padding:0;cursor:pointer;font:inherit}
   .tm-card .tm-sub { padding-top: 3px; }
   .tm-card .tm-row { padding: 8px 0; }
 }
+
+/* ---------- v150 體重獨立頁 ---------- */
+.wt-goal-line { margin-top: 10px; font-size: 13px; color: var(--muted); }
+.wt-bar { margin-top: 8px; height: 8px; border-radius: 99px; background: #eef1ef; overflow: hidden; }
+.wt-bar > i { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+.wt-mini { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.wt-list { border-top: 1px solid var(--line); }
+.wt-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.wt-row.on { background: var(--accent-soft); }
+.wt-d { flex: 0 0 62px; color: var(--muted); font-size: 13px; }
+.wt-k { flex: 1 1 auto; font-weight: 600; }
+.wt-c { flex: 0 0 52px; text-align: right; font-size: 13px; color: var(--muted); }
+@media (min-width: 900px) {
+  .route-weight > .card { grid-column: 1 / -1; }
+  .wt-row { font-size: 15px; }
+}
+.wt-x { flex: 0 0 auto; border: 0; background: none; color: var(--muted); font-size: 13px; line-height: 1;
+  padding: 6px 4px; cursor: pointer; }
+.wt-x:hover { color: #b02a2a; }
+
+/* ---------- v151 檢驗獨立頁 ---------- */
+.lb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.lb-cell { text-align: left; background: #f4f7f5; border: 1px solid #e7ece9; border-radius: 12px;
+  padding: 9px 10px; display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto;
+  gap: 2px 6px; cursor: pointer; font: inherit; color: inherit; }
+.lb-cell b { font-size: 12px; font-weight: 500; color: #5c6b60; }
+.lb-cell .lb-v { grid-column: 2; grid-row: 1; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.lb-cell i { grid-column: 1; grid-row: 2; font-style: normal; font-size: 10.5px; color: #1f6f4a;
+  background: #e2f0e7; border-radius: 999px; padding: 1px 6px; justify-self: start; }
+.lb-cell .lb-d { grid-column: 2; grid-row: 2; font-size: 11px; color: var(--muted); text-align: right; }
+.lb-cell.out { background: #fdf3e4; border-color: #f0dcc0; }
+.lb-cell.out i { color: #8a6110; background: #fbeccd; }
+.lb-cell.none { background: #f7f8f7; border-style: dashed; }
+.lb-cell.none i { color: #8a968d; background: #eceeed; }
+.lb-cell.on { box-shadow: 0 0 0 2px var(--accent) inset; }
+@media (min-width: 600px) { .lb-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.lb-ins { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.lb-in { display: flex; flex-direction: column; gap: 3px; }
+.lb-in span { font-size: 12px; color: #5c6b60; }
+.lb-in small { font-size: 10px; color: var(--muted); margin-left: 4px; }
+.lb-in input { width: 100%; box-sizing: border-box; }
+.lb-ref { font-style: normal; font-size: 10.5px; color: var(--muted); }
+.lb-list { border-top: 1px solid var(--line); }
+.lb-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.lb-row.on { background: var(--accent-soft); }
+.lb-row-d { flex: 0 0 52px; font-size: 13px; color: var(--muted); }
+.lb-row-v { flex: 1 1 auto; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.lb-bit { font-size: 12px; color: #1f6f4a; background: #eef6f0; border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+.lb-bit.out { color: #8a6110; background: #fbeccd; }
+.lb-x { flex: 0 0 auto; border: 0; background: none; color: var(--muted); font-size: 13px; line-height: 1;
+  padding: 6px 4px; cursor: pointer; }
+.lb-x:hover { color: #b02a2a; }
+.route-weight > .card { grid-column: 1 / -1; }
+@media (min-width: 900px) {
+  .lb-ins { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lb-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .lb-row { font-size: 15px; }
+  /* 桌機：檢驗頁兩欄，hero／結論／對照表跨滿整列 */
+  .route-lab { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+  .route-lab > .card { margin-bottom: 0; }
+  .route-lab > .card.hero, .route-lab > .pl-card, .route-lab > #lab-dual,
+  .route-lab > .card.tail { grid-column: 1 / -1; }
+  .route-lab .lt-svg { width: 100%; height: auto; }
+}
+@media (max-width: 430px) {
+  .tabbar { padding-left: 4px; padding-right: 4px; }
+  .tab { font-size: 10px; }
+}
+
+.src-badge { display: inline-block; margin-right: 4px; padding: 1px 5px; border-radius: 5px; font-size: 10.5px; font-weight: 600; background: #eef2ef; color: #4a5a52; vertical-align: 1px; }
+.nw { white-space: nowrap; }
+
+/* v155：月曆下面的「每週平均」小圖（v157 加目標線、改成兩層） */
+.wk-chart { margin-top: 8px; }
+.wk-plot { position: relative; display: flex; align-items: flex-end; gap: 8px; height: 82px;
+  border-bottom: 1px solid #eef2ef; padding-bottom: 2px; }
+.wk-goal { position: absolute; left: 0; right: 0; border-top: 1px dashed #b06fc9; opacity: .8; pointer-events: none; }
+.wk-goal i { position: absolute; right: 0; top: -14px; font-size: 9.5px; font-style: normal; color: #b06fc9; background: #fff; padding: 0 2px; }
+.wk-bar-col { flex: 1; height: 100%; display: flex; flex-direction: column; align-items: center;
+  justify-content: flex-end; gap: 3px; padding: 0 2px; font: inherit; background: none; border: 0;
+  color: inherit; -webkit-tap-highlight-color: transparent; }
+.wk-bar-col.live { cursor: pointer; border-radius: 8px; }
+.wk-bar-col.live:hover { background: rgba(15, 123, 95, .07); }
+.wk-bar-col.live:active { background: rgba(15, 123, 95, .14); }
+.wk-bar-col:disabled { cursor: default; opacity: .75; }
+.wk-b { width: 100%; max-width: 30px; background: #0f7b5f; border-radius: 4px 4px 2px 2px; }
+.wk-b.over { background: #d9871f; }
+.wk-b.none { background: #e4eae6; }
+.wk-v { font-size: 11px; font-weight: 700; color: var(--text); }
+.wk-lbls { display: flex; gap: 8px; margin-top: 5px; }
+.wk-ci { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.wk-ci b { font-size: 10.5px; font-weight: 400; color: var(--muted); }
+.wk-ci i { font-size: 9.5px; font-style: normal; color: #b9c2be; }
+.wk-say { margin: 8px 0 0; font-size: 12px; line-height: 1.55; color: var(--muted); }
+.wk-say b { color: var(--text); }
+
+/* 統計頁：往回看時給一鍵「回到本月／本週」（v161） */
+.period-now { margin: -6px 0 10px; text-align: right; }
+.period-now button {
+  background: #fff; border: 1px solid var(--line); color: var(--accent);
+  font-size: 12px; padding: 5px 12px; border-radius: 999px; cursor: pointer;
+}
+.period-now button:hover { background: var(--accent-soft, #eef7f2); }
+
+/* 統計頁摘要：沒記的日子直接列出來、可點去補（v162） */
+.miss-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  margin: 12px 0 0; padding-top: 10px; border-top: 1px dashed var(--line);
+}
+.miss-lbl { font-size: 12px; color: var(--muted); flex: 0 0 auto; }
+.miss-lbl b { color: #c2521f; }
+.miss-chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.miss-chip {
+  background: #fdf3ee; border: 1px solid #f0d6c9; color: #a8401a;
+  font-size: 12px; padding: 3px 9px; border-radius: 999px; cursor: pointer;
+}
+.miss-chip:hover { background: #f9ded4; }
+
+/* 統計頁：沒記的日子獨立一張小卡（v162） */
+.miss-card { padding-bottom: 14px; }
+.miss-card .card-title { margin-bottom: 10px; }
+.miss-card .card-title b { color: #c2521f; }
+.miss-ok { margin: 0; font-size: 13px; color: var(--accent); }
+.miss-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+
+/* 統計頁上方：回診前待辦卡（v165） */
+.todo-card .card-title b { color: #c2521f; }
+.todo-row {
+  display: flex; align-items: flex-start; gap: 10px; width: 100%;
+  padding: 9px 0; border-top: 1px dashed var(--line); text-align: left;
+  background: none; border-left: 0; border-right: 0; border-bottom: 0;
+  font-family: inherit; color: inherit;
+}
+.todo-row:first-of-type { border-top: 0; }
+.todo-row.click { cursor: pointer; }
+.todo-row.click:hover { background: #faf8f4; }
+.todo-n {
+  flex: 0 0 auto; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--accent-soft, #eef7f2); color: var(--accent);
+  font-size: 12px; font-weight: 700; line-height: 20px; text-align: center;
+}
+.todo-txt { flex: 1 1 auto; min-width: 0; font-size: 13px; }
+.todo-txt b { display: block; font-weight: 600; }
+.todo-txt em { display: block; font-style: normal; color: var(--muted); font-size: 12px; margin-top: 2px; line-height: 1.5; }
+.todo-go { flex: 0 0 auto; font-size: 12px; color: var(--accent); align-self: center; }
+.todo-foot { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
